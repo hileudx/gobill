@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { initDb, q } from '@/lib/server/db';
 import { Input } from '@/components/ui/input';
 import { rupiah } from '@/lib/server/helpers';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import CustomerActions from './CustomerActions';
@@ -41,7 +41,7 @@ export default async function CustomersPage({ searchParams }: any) {
         </form>
       </div>
       <Card>
-        <CardHeader><CardTitle>Daftar Pelanggan</CardTitle><CardDescription>Indikator koneksi dari sinkronisasi MikroTik terakhir (cron)</CardDescription></CardHeader>
+        <CardHeader><CardTitle>Daftar Pelanggan</CardTitle></CardHeader>
         <CardContent>
           {rows.length === 0 ? <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">{kata ? `Tidak ada pelanggan yang cocok dengan "${kata}".` : 'Belum ada pelanggan.'}</div> : (
             <div className="overflow-x-auto"><Table>
