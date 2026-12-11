@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/sidebar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Gauge, UserPlus, UserCheck, UserX, FileUp, EyeOff, Receipt, CircleCheck, TriangleAlert, Banknote, Bell, Network, Package, Users, MapPin, Settings, QrCode, FileText, ScrollText, Clock, LogOut, KeyRound, Leaf, ChevronDown } from 'lucide-react';
+import { Gauge, UserPlus, UserCheck, UserX, FileUp, EyeOff, Receipt, CircleCheck, TriangleAlert, Banknote, Bell, Network, Package, Users, MapPin, Settings, QrCode, FileText, ScrollText, LogOut, KeyRound, Leaf, ChevronDown } from 'lucide-react';
 
 function buildGroups(user: any, pendingQ?: number) {
   const groups: any[] = [];
@@ -50,7 +50,6 @@ function buildGroups(user: any, pendingQ?: number) {
     { href: '/wa/connect', label: 'Sambungkan Device', icon: QrCode },
     { href: '/wa/templates', label: 'Template Pesan', icon: FileText },
     { href: '/wa/logs', label: 'Log Pengiriman', icon: ScrollText },
-    { href: '/cron', label: 'Cron / Scheduler', icon: Clock },
   ]});
   return groups;
 }

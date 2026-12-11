@@ -223,7 +223,7 @@ export async function cleanupRemoteRulesInternal() {
   return { success: true, message: `Cleanup remote: ${removed} rule dihapus${failedRouters ? `, ${failedRouters} router gagal dijangkau` : ''}.`, removed };
 }
 
-// --- Jobs & cron ---
+// --- Jobs (manual via tombol UI) ---
 export async function processWaQueueInternal(opts = {}) {
   const force = !!opts.force;
   const enabled = String(await getSetting('wa_enabled','0')) === '1';
@@ -282,6 +282,9 @@ export async function runReminderJobInternal(hari, periode) {
   return { success:true, message:`Reminder ${label}: ${queued} antrean baru, ${skipDup} duplikat, ${skipNoWa} tanpa WA.`, queued, skipDup, skipNoWa };
 }
 
+// ---------- CEK KONEKSI LANGSUNG (tanpa cron) ----------
+// GET /ppp/active/print langsung ke tiap router MikroTik, update status_koneksi+ip di DB.
+// Dipanggil dari halaman Dashboard & Pelanggan saat halaman dimuat, agar status selalu segar.
 export async function syncCustomerConnectionsInternal() {
   const routers = await q('SELECT * FROM routers ORDER BY id ASC');
   let online = 0, offline = 0, failedRouters = 0;
@@ -307,6 +310,17 @@ export async function syncCustomerConnectionsInternal() {
     api.disconnect();
   }
   return { success: true, message: `Sinkron koneksi: ${online} online, ${offline} offline${failedRouters ? `, ${failedRouters} router gagal dijangkau` : ''}.`, online, offline };
+}
+
+// shortcut: jangan biarkan halaman lama menunggu router yang mati/total tidak terjangkau; timeout per router 8 dtk.
+export async function syncConnectionsBestEffort() {
+  try {
+    const r = await Promise.race([
+      syncCustomerConnectionsInternal(),
+      new Promise((res) => setTimeout(() => res(null), 25000)),
+    ]);
+    if (r) console.log('[CONN] sync langsung:', r.message);
+  } catch (e) { console.error('[CONN] sync langsung gagal:', e.message); }
 }
 
 export async function autoIsolirInternal() {
@@ -350,123 +364,3 @@ export async function autoIsolirInternal() {
   return { success: true, message: `Auto isolir: ${isolated} pelanggan diisolir (${secretOk} secret dimatikan di router, ${noRouter} tanpa router, ${secretFail} gagal di router).`, isolated };
 }
 
-// ---------- CRON / SCHEDULER (Node built-in timer) ----------
-export const cronState = { startedAt: null, timer: null, running: {}, last: {} };
-
-export function cronJobDefs() {
-  return [
-    {
-      key: 'wa_queue',
-      name: 'Proses Antrian WA',
-      desc: 'Mengirim pesan WA yang masih pending di antrean (mengikuti jam kirim & batas per run).',
-      defaultEnabled: false,
-      defaultInterval: 5, // minutes
-      run: async () => processWaQueueInternal(),
-    },
-    {
-      key: 'reminder_h1',
-      name: 'Reminder Tagihan H-1',
-      desc: 'Masukkan reminder WA untuk tagihan yang jatuh tempo besok ke antrean.',
-      defaultEnabled: false,
-      defaultInterval: 1440,
-      run: async () => runReminderJobInternal(1),
-    },
-    {
-      key: 'reminder_h0',
-      name: 'Reminder Tagihan Hari Ini (H-0)',
-      desc: 'Masukkan reminder WA untuk tagihan yang jatuh tempo hari ini ke antrean.',
-      defaultEnabled: false,
-      defaultInterval: 1440,
-      run: async () => runReminderJobInternal(0),
-    },
-    {
-      key: 'sync_koneksi',
-      name: 'Update Koneksi Pelanggan',
-      desc: 'Sinkronkan status online/offline, IP, dan last seen pelanggan dari /ppp/active di semua router.',
-      defaultEnabled: true,
-      defaultInterval: 5,
-      run: async () => syncCustomerConnectionsInternal(),
-    },
-    {
-      key: 'auto_isolir',
-      name: 'Auto Isolir Tunggakan',
-      desc: 'Isolir pelanggan aktif yang punya tagihan unpaid lewat jatuh tempo: status DB isolir + secret PPPoE dimatikan & sesi diputus di MikroTik.',
-      defaultEnabled: false,
-      defaultInterval: 1440,
-      run: async () => autoIsolirInternal(),
-    },
-    {
-      key: 'remote_cleanup',
-      name: 'Bersihkan Rule Remote (NAT)',
-      desc: 'Hapus semua rule NAT BILLING-REMOTE-* di semua router (aman dijalankan harian).',
-      defaultEnabled: false,
-      defaultInterval: 1440,
-      run: async () => cleanupRemoteRulesInternal(),
-    },
-  ];
-}
-
-export async function cronGetConfig(key, def) {
-  const enabled = String(await getSetting(`cron_${key}_enabled`, def.defaultEnabled ? '1' : '0')) === '1';
-  const intervalMin = Math.max(1, Number(await getSetting(`cron_${key}_interval_min`, String(def.defaultInterval)) || def.defaultInterval));
-  const lastRun = await getSetting(`cron_${key}_last_run`, '') || '';
-  const lastResult = await getSetting(`cron_${key}_last_result`, '') || '';
-  const lastStatus = await getSetting(`cron_${key}_last_status`, '') || '';
-  return { enabled, intervalMin, lastRun, lastResult, lastStatus };
-}
-
-export async function cronSetLast(key, status, result) {
-  await saveSetting(`cron_${key}_last_run`, nowLocal());
-  await saveSetting(`cron_${key}_last_status`, status);
-  await saveSetting(`cron_${key}_last_result`, String(result || '').slice(0, 500));
-}
-
-export async function cronRunJob(key, opts = {}) {
-  const def = cronJobDefs().find(j => j.key === key);
-  if (!def) return { success:false, message:'Job tidak ditemukan.' };
-  if (cronState.running[key]) return { success:false, message:'Job sedang berjalan.' };
-  cronState.running[key] = true;
-  try {
-    const result = await def.run(opts);
-    await cronSetLast(key, result.success ? 'ok' : (result.skipped ? 'skip' : 'error'), result.message || JSON.stringify(result));
-    cronState.last[key] = { at: nowLocal(), ...result };
-    return result;
-  } catch (e) {
-    const msg = 'Error: ' + (e.message || String(e));
-    await cronSetLast(key, 'error', msg);
-    cronState.last[key] = { at: nowLocal(), success:false, message: msg };
-    return { success:false, message: msg };
-  } finally {
-    cronState.running[key] = false;
-  }
-}
-
-export async function cronTick(opts:any = {}) {
-  // opts.force=true (Vercel Cron gratis = 1x/hari): jalankan semua job aktif tanpa cek interval.
-  // opts.wait=true: tunggu job selesai (agar tidak terpotong termination fungsi serverless).
-  for (const def of cronJobDefs()) {
-    const cfg = await cronGetConfig(def.key, def);
-    if (!cfg.enabled) continue;
-    if (cronState.running[def.key]) continue;
-    const lastRunMs = cfg.lastRun ? Date.parse(cfg.lastRun.replace(' ', 'T')) : 0;
-    const dueMs = (lastRunMs || 0) + (cfg.intervalMin * 60 * 1000);
-    if (!opts.force && Date.now() < dueMs) continue;
-    // Di serverless tunggu sampai selesai; di Node lokal biarkan background.
-    if (opts.wait) { await cronRunJob(def.key).then(r => console.log(`[CRON] ${def.key}: ${r.message || r.success}`)).catch(e => console.error(`[CRON] ${def.key} error:`, e.message)); continue; }
-    cronRunJob(def.key).then(r => {
-      console.log(`[CRON] ${def.key}: ${r.message || r.success}`);
-    }).catch(e => console.error(`[CRON] ${def.key} error:`, e.message));
-  }
-}
-
-export function startCronScheduler() {
-  if (cronState.timer) return;
-  cronState.startedAt = nowLocal();
-  // tick every 30 seconds
-  cronState.timer = setInterval(() => { cronTick().catch(e => console.error('[CRON] tick error:', e.message)); }, 30 * 1000);
-  // initial tick after short delay
-  setTimeout(() => { cronTick().catch(() => {}); }, 5000);
-  console.log('[CRON] Scheduler aktif (cek tiap 30 detik).');
-}
-
-// ---------- CRON PAGE ----------

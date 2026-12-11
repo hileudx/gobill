@@ -1,6 +1,7 @@
 // @ts-nocheck
 import Link from 'next/link';
 import { initDb, q1 } from '@/lib/server/db';
+import { syncConnectionsBestEffort } from '@/lib/server/services';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 export const metadata = { title: 'Dashboard' };
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function DashboardPage() {
   await initDb();
+  await syncConnectionsBestEffort(); // GET langsung ke MikroTik (tanpa cron)
   const pelangganAktif = Number((await q1("SELECT COUNT(*) as c FROM customers WHERE status='aktif'"))?.c ?? 0);
   const pelangganIsolir = Number((await q1("SELECT COUNT(*) as c FROM customers WHERE status='isolir'"))?.c ?? 0);
   const pelangganOnline = Number((await q1("SELECT COUNT(*) as c FROM customers WHERE status_koneksi='online'"))?.c ?? 0);

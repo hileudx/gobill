@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { initDb, q } from '@/lib/server/db';
+import { syncConnectionsBestEffort } from '@/lib/server/services';
 import { rupiah } from '@/lib/server/helpers';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -9,6 +10,7 @@ export const metadata = { title: 'Pelanggan' };
 export const dynamic = 'force-dynamic';
 export default async function CustomersPage({ searchParams }: any) {
   await initDb();
+  await syncConnectionsBestEffort(); // GET langsung ke MikroTik (tanpa cron)
   const sp = (await searchParams) || {};
   const status = sp.status, koneksi = sp.koneksi;
   const where: string[] = [], params: any[] = [];
@@ -30,7 +32,7 @@ export default async function CustomersPage({ searchParams }: any) {
         <p className="text-sm text-muted-foreground">{filterLabel || 'Semua pelanggan'} — {rows.length} data</p>
       </div>
       <Card>
-        <CardHeader><CardTitle>Daftar Pelanggan</CardTitle><CardDescription>Indikator koneksi dari sinkronisasi MikroTik terakhir</CardDescription></CardHeader>
+        <CardHeader><CardTitle>Daftar Pelanggan</CardTitle><CardDescription>Indikator koneksi langsung dari MikroTik (diperbarui tiap halaman dibuka)</CardDescription></CardHeader>
         <CardContent>
           {rows.length === 0 ? <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">Belum ada pelanggan.</div> : (
             <div className="overflow-x-auto"><Table>

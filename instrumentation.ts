@@ -1,4 +1,4 @@
-// @ts-nocheck - startup hooks for legacy GoBill services (cron, WA)
+// @ts-nocheck - startup hooks for legacy GoBill services (WA)
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
   const g = globalThis as any;
@@ -10,7 +10,6 @@ export async function register() {
     const svc = await import('./lib/server/services');
     const { getSetting } = dbmod;
     console.log('[GoBill] DB initialized');
-    try { svc.startCronScheduler(); } catch (e) { console.error('[CRON] start error:', e.message); }
     try {
       // Di Vercel (serverless) Baileys tidak bisa jalan persisten — pakai mode GOWA (eksternal).
       if (process.env.VERCEL) {
