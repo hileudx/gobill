@@ -48,7 +48,7 @@ export default async function CustomersPage({ searchParams }: any) {
               <TableHeader><TableRow><TableHead>Pelanggan</TableHead><TableHead>PPPoE / Paket</TableHead><TableHead>Router</TableHead><TableHead>WA</TableHead><TableHead>Status</TableHead><TableHead>Koneksi</TableHead><TableHead className="text-right">Aksi</TableHead></TableRow></TableHeader>
               <TableBody>{rows.map((r:any)=>(
                 <TableRow key={r.id}>
-                  <TableCell><div className="flex items-center gap-3">{r.foto_rumah ? <img src={r.foto_rumah} alt={'Foto rumah ' + r.nama_pelanggan} className="h-11 w-16 shrink-0 rounded-md border object-cover" loading="lazy" /> : null}<div className="min-w-0"><div className="font-medium">{r.nama_pelanggan}</div><div className="truncate text-xs text-muted-foreground">{r.alamat||'-'}</div></div></div></TableCell>
+                  <TableCell><div className="font-medium"><Link href={'/customers/' + r.id} className="hover:underline">{r.nama_pelanggan}</Link></div><div className="text-xs text-muted-foreground">{r.alamat||'-'}</div></TableCell>
                   <TableCell><div className="font-mono text-xs">{r.pppoe_username||'-'}</div><div className="text-xs">{r.package_name||'-'}{r.package_price?` • ${rupiah(r.package_price)}`:''}</div></TableCell>
                   <TableCell>{r.router_name||'-'}</TableCell>
                   <TableCell>{r.whatsapp||'-'}</TableCell>
