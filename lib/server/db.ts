@@ -22,7 +22,7 @@ function getPool() {
     pool = new Pool({
       connectionString: DB_URL,
       ssl: DB_URL.includes('supabase') || DB_URL.includes('pooler') ? { rejectUnauthorized: false } : undefined,
-      max: process.env.VERCEL ? 1 : 5,
+      max: 5,
     });
     pool.on('error', (e: any) => console.error('[Supabase] pool error:', e.message));
   }

@@ -10,7 +10,7 @@ export const metadata = { title: 'Pelanggan' };
 export const dynamic = 'force-dynamic';
 export default async function CustomersPage({ searchParams }: any) {
   await initDb();
-  await syncConnectionsBestEffort(); // GET langsung ke MikroTik (tanpa cron)
+  await syncConnectionsBestEffort(); // GET langsung ke MikroTik agar status segar
   const sp = (await searchParams) || {};
   const status = sp.status, koneksi = sp.koneksi;
   const where: string[] = [], params: any[] = [];

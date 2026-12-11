@@ -25,7 +25,6 @@ async function loadBaileys() {
 }
 
 export async function startBaileys() {
-  if (process.env.VERCEL) return { ok: false, message: 'Baileys tidak didukung di Vercel (serverless) — gunakan mode GOWA.' };
   if (starting) return { ok: true, message: 'Sedang memulai koneksi...' };
   if (sock && lastStatus.connected) return { ok: true, message: 'Sudah terhubung.' };
   starting = true;
