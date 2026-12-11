@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/sidebar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import ModeToggle from './ModeToggle';
 import { Gauge, UserPlus, UserCheck, UserX, EyeOff, Receipt, CircleCheck, TriangleAlert, Banknote, Network, Package, Users, MapPin, Settings, QrCode, FileText, ScrollText, Clock, LogOut, KeyRound, Leaf, ChevronDown } from 'lucide-react';
 
 function buildGroups(user: any) {
@@ -137,6 +138,7 @@ export default function AppShell({ user, appName, appLogo, children }: any) {
           <SidebarTrigger />
           <span className="text-sm font-medium md:hidden">{appName}</span>
           <span className="ml-auto hidden text-xs text-muted-foreground md:block">{new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</span>
+          <ModeToggle />
         </header>
         <main className="flex-1 p-4 md:p-6">{children}</main>
         <footer className="border-t px-4 py-3 text-xs text-muted-foreground md:px-6">© {new Date().getFullYear()} {appName}</footer>
