@@ -62,10 +62,7 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
   if (!editing) {
     return (
       <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">Ubah pelanggan</p>
-          <p className="truncate text-xs text-muted-foreground">{row.nama_pelanggan} ({row.pppoe_username || '-'})</p>
-        </div>
+        <p className="min-w-0 truncate text-sm text-muted-foreground">{row.nama_pelanggan} ({row.pppoe_username || '-'})</p>
         <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => setEditing(true)}><Pencil className="mr-1.5 h-3.5 w-3.5" />Edit</Button>
       </div>
     );
@@ -74,10 +71,7 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
   return (
     <div>
       <div className="mb-3 flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">Ubah pelanggan</p>
-          <p className="truncate text-xs text-muted-foreground">{row.nama_pelanggan} ({row.pppoe_username || '-'})</p>
-        </div>
+        <p className="min-w-0 truncate text-sm text-muted-foreground">{row.nama_pelanggan} ({row.pppoe_username || '-'})</p>
         <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={() => { setEditing(false); setForm({ name: row.nama_pelanggan || '', address: row.alamat || '', phone: row.whatsapp || '', router_id: row.router_id ? String(row.router_id) : '', package_id: row.package_id ? String(row.package_id) : '', status: row.status || 'aktif' }); setFotoBaru(null); setFotoPreview(''); const el = document.getElementById('ce-foto') as HTMLInputElement | null; if (el) el.value = ''; }}><X className="mr-1.5 h-3.5 w-3.5" />Batal</Button>
       </div>
         <form onSubmit={save} className="space-y-3">
