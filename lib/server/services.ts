@@ -282,9 +282,9 @@ export async function runReminderJobInternal(hari, periode) {
   return { success:true, message:`Reminder ${label}: ${queued} antrean baru, ${skipDup} duplikat, ${skipNoWa} tanpa WA.`, queued, skipDup, skipNoWa };
 }
 
-// ---------- CEK KONEKSI LANGSUNG (tanpa cron) ----------
+// ---------- SINKRON KONEKSI (dipanggil job cron sync_koneksi) ----------
 // GET /ppp/active/print langsung ke tiap router MikroTik, update status_koneksi+ip di DB.
-// Dipanggil dari halaman Dashboard & Pelanggan saat halaman dimuat, agar status selalu segar.
+// Dipanggil oleh job cron `sync_koneksi`; halaman hanya membaca status_koneksi terakhir dari DB.
 export async function syncCustomerConnectionsInternal() {
   const routers = await q('SELECT * FROM routers ORDER BY id ASC');
   let online = 0, offline = 0, failedRouters = 0;
@@ -310,17 +310,6 @@ export async function syncCustomerConnectionsInternal() {
     api.disconnect();
   }
   return { success: true, message: `Sinkron koneksi: ${online} online, ${offline} offline${failedRouters ? `, ${failedRouters} router gagal dijangkau` : ''}.`, online, offline };
-}
-
-// shortcut: jangan biarkan halaman lama menunggu router yang mati/total tidak terjangkau; timeout per router 8 dtk.
-export async function syncConnectionsBestEffort() {
-  try {
-    const r = await Promise.race([
-      syncCustomerConnectionsInternal(),
-      new Promise((res) => setTimeout(() => res(null), 25000)),
-    ]);
-    if (r) console.log('[CONN] sync langsung:', r.message);
-  } catch (e) { console.error('[CONN] sync langsung gagal:', e.message); }
 }
 
 export async function autoIsolirInternal() {

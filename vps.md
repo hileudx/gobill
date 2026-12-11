@@ -19,7 +19,7 @@ Buka `http://localhost:3000`, login `admin` / `admin123` (ganti setelah login pe
 ## Yang aktif di VPS
 - **Cron lokal** (menu Cron / Scheduler): antrean WA, reminder H-1/H-0, update koneksi (default aktif), auto-isolir, cleanup rule NAT.
 - **Baileys**: jalan persisten bila mode gateway `baileys` dan `wa_enabled=1` di Pengaturan WA.
-- Halaman Pelanggan tetap GET langsung ke MikroTik saat dibuka agar status segar. Dashboard hanya menampilkan card Pelanggan Aktif/Isolir (tanpa GET MikroTik) agar cepat.
+- Dashboard menampilkan 4 card: Pelanggan Aktif, Isolir, Online Sekarang, Offline (Aktif) — dibaca dari `status_koneksi` terakhir hasil sinkron cron. Halaman Pelanggan juga hanya membaca DB (tidak GET langsung ke MikroTik), jadi semua halaman cepat; kesegaran status tergantung interval job `sync_koneksi` di menu Cron.
 
 ## Catatan
 - `.env` tetap dipakai: `SUPABASE_DB_URL` (opsional — kosongkan untuk SQLite lokal `data/gobill.sqlite`), `SESSION_SECRET`, `COOKIE_SECURE`.
