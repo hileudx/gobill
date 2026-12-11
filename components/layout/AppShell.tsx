@@ -11,9 +11,9 @@ import {
 } from '@/components/ui/sidebar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Gauge, UserPlus, UserCheck, UserX, FileUp, EyeOff, Receipt, CircleCheck, TriangleAlert, Banknote, Bell, Network, Package, Users, MapPin, Settings, QrCode, FileText, ScrollText, Clock, LogOut, KeyRound, Leaf, ChevronDown } from 'lucide-react';
+import { Gauge, UserPlus, UserCheck, UserX, EyeOff, Receipt, CircleCheck, TriangleAlert, Banknote, Network, Package, Users, MapPin, Settings, QrCode, FileText, ScrollText, Clock, LogOut, KeyRound, Leaf, ChevronDown } from 'lucide-react';
 
-function buildGroups(user: any, pendingQ?: number) {
+function buildGroups(user: any) {
   const groups: any[] = [];
   const isAdmin = user.role === 'super_admin';
   const isTech = isAdmin || user.role === 'teknisi';
@@ -24,7 +24,6 @@ function buildGroups(user: any, pendingQ?: number) {
   if (isTech) pelanggan.push({ href: '/customers/register', label: 'Register Pelanggan', icon: UserPlus });
   pelanggan.push({ href: '/customers?status=aktif', label: 'Pelanggan Aktif', icon: UserCheck, active: (p: string, s: string) => p === '/customers' && s.includes('status=aktif') });
   pelanggan.push({ href: '/customers?status=isolir', label: 'Pelanggan Isolir', icon: UserX, active: (p: string, s: string) => p === '/customers' && s.includes('status=isolir') });
-  pelanggan.push({ href: '/customers/import', label: 'Impor', icon: FileUp });
   pelanggan.push({ href: '/unmanaged', label: 'Unmanaged', icon: EyeOff });
   if (pelanggan.length) groups.push({ label: 'Pelanggan', items: pelanggan });
   const keuangan: any[] = [
@@ -34,7 +33,6 @@ function buildGroups(user: any, pendingQ?: number) {
   ];
   if (isAdmin) keuangan.push(
     { href: '/invoices/mass', label: 'Tagihan Massal', icon: Banknote },
-    { href: '/reminder', label: 'Reminder WA', icon: Bell, badge: pendingQ ? String(pendingQ) : undefined },
   );
   groups.push({ label: 'Keuangan', items: keuangan });
   const pengaturan: any[] = [];
@@ -55,12 +53,12 @@ function buildGroups(user: any, pendingQ?: number) {
   return groups;
 }
 
-export default function AppShell({ user, appName, appLogo, pendingQ, children }: any) {
+export default function AppShell({ user, appName, appLogo, children }: any) {
   const pathname = usePathname() || '/';
   const router = useRouter();
   const [search, setSearch] = React.useState('');
   React.useEffect(() => { setSearch(typeof window !== 'undefined' ? window.location.search : ''); }, [pathname]);
-  const groups = React.useMemo(() => buildGroups(user, pendingQ), [user, pendingQ]);
+  const groups = React.useMemo(() => buildGroups(user), [user]);
   async function logout() {
     try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
     toast.success('Logout berhasil. Sampai jumpa!');
