@@ -79,8 +79,7 @@ export default function AppShell({ user, appName, appLogo, pendingQ, children }:
                     : <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Leaf className="h-4 w-4" /></span>}
                   <span className="grid flex-1 text-left text-sm leading-tight">
                     <span className="truncate font-semibold">{appName}</span>
-                    <span className="truncate text-xs text-muted-foreground">Billing PPPoE</span>
-                  </span>
+                                      </span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -142,7 +141,7 @@ export default function AppShell({ user, appName, appLogo, pendingQ, children }:
           <span className="ml-auto hidden text-xs text-muted-foreground md:block">{new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</span>
         </header>
         <main className="flex-1 p-4 md:p-6">{children}</main>
-        <footer className="border-t px-4 py-3 text-xs text-muted-foreground md:px-6">© {new Date().getFullYear()} {appName} — Billing PPPoE</footer>
+        <footer className="border-t px-4 py-3 text-xs text-muted-foreground md:px-6">© {new Date().getFullYear()} {appName}</footer>
       </SidebarInset>
     </SidebarProvider>
   );
