@@ -175,6 +175,7 @@ export async function initDb() {
       await run('INSERT INTO users (username,password,name,role) VALUES (?,?,?,?)', 'admin', bcrypt.hashSync('admin123', 10), 'Super Admin', 'super_admin');
       console.log('[init] Default user created: admin / admin123');
     }
+    await run("ALTER TABLE customers ADD COLUMN IF NOT EXISTS foto_rumah TEXT").catch(() => {});
     const defaults: Record<string, string> = {
       wa_enabled: '0', wa_api_url: 'http://127.0.0.1:3000', wa_api_token: '', wa_device_id: '',
       wa_delay_detik: '15', wa_jitter_detik: '10', wa_max_per_run: '20', wa_jam_mulai: '07:00',
@@ -204,7 +205,7 @@ export async function initDb() {
       id INTEGER PRIMARY KEY AUTOINCREMENT, nama_pelanggan TEXT NOT NULL, alamat TEXT, whatsapp TEXT, pppoe_username TEXT,
       router_id INTEGER REFERENCES routers(id) ON DELETE SET NULL, package_id INTEGER REFERENCES packages(id) ON DELETE SET NULL,
       status TEXT NOT NULL DEFAULT 'aktif' CHECK(status IN ('aktif','isolir')), status_koneksi TEXT DEFAULT 'offline',
-      ip TEXT, last_seen TEXT, created_at TEXT DEFAULT (datetime('now','localtime'))
+      ip TEXT, last_seen TEXT, foto_rumah TEXT, created_at TEXT DEFAULT (datetime('now','localtime'))
     );
     CREATE TABLE IF NOT EXISTS invoices (
       id INTEGER PRIMARY KEY AUTOINCREMENT, nomor_tagihan TEXT NOT NULL UNIQUE,
@@ -236,6 +237,8 @@ export async function initDb() {
     CREATE INDEX IF NOT EXISTS idx_invoices_periode ON invoices(periode_bulan);
     CREATE INDEX IF NOT EXISTS idx_wa_queue_status ON wa_queue(status, scheduled_at);
   `);
+  // Migrasi DB lama (SQLite): kolom foto_rumah opsional
+  try { d.prepare("ALTER TABLE customers ADD COLUMN foto_rumah TEXT").run(); } catch {}
   const userCount = d.prepare('SELECT COUNT(*) as c FROM users').get().c;
   if (userCount === 0) {
     d.prepare('INSERT INTO users (username,password,name,role) VALUES (?,?,?,?)')
