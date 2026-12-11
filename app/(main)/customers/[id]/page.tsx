@@ -78,7 +78,7 @@ export default async function CustomerDetailPage({ params }: any) {
           </CardContent>
         </Card>
 
-        <div className="space-y-6">
+        <div className="space-y-4">
           <CustomerEditForm row={c} routers={routers} packages={packages} />
           <CustomerDeleteButton row={c} />
         </div>

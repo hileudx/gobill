@@ -61,19 +61,25 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
 
   if (!editing) {
     return (
-      <Card>
-        <CardHeader><CardTitle>Ubah Pelanggan</CardTitle><CardDescription>{row.nama_pelanggan} ({row.pppoe_username || '-'})</CardDescription></CardHeader>
-        <CardContent>
-          <Button type="button" className="w-full" onClick={() => setEditing(true)}><Pencil className="mr-2 h-4 w-4" />Edit Pelanggan</Button>
-        </CardContent>
-      </Card>
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Ubah pelanggan</p>
+          <p className="truncate text-xs text-muted-foreground">{row.nama_pelanggan} ({row.pppoe_username || '-'})</p>
+        </div>
+        <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => setEditing(true)}><Pencil className="mr-1.5 h-3.5 w-3.5" />Edit</Button>
+      </div>
     );
   }
 
   return (
-    <Card>
-      <CardHeader><CardTitle>Ubah Pelanggan</CardTitle><CardDescription>{row.nama_pelanggan} ({row.pppoe_username || '-'})</CardDescription></CardHeader>
-      <CardContent>
+    <div>
+      <div className="mb-3 flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Ubah pelanggan</p>
+          <p className="truncate text-xs text-muted-foreground">{row.nama_pelanggan} ({row.pppoe_username || '-'})</p>
+        </div>
+        <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={() => { setEditing(false); setForm({ name: row.nama_pelanggan || '', address: row.alamat || '', phone: row.whatsapp || '', router_id: row.router_id ? String(row.router_id) : '', package_id: row.package_id ? String(row.package_id) : '', status: row.status || 'aktif' }); setFotoBaru(null); setFotoPreview(''); const el = document.getElementById('ce-foto') as HTMLInputElement | null; if (el) el.value = ''; }}><X className="mr-1.5 h-3.5 w-3.5" />Batal</Button>
+      </div>
         <form onSubmit={save} className="space-y-3">
           <div className="space-y-1.5"><Label htmlFor="ce-name">Nama</Label><Input id="ce-name" value={form.name} onChange={e => set('name', e.target.value)} required /></div>
           <div className="space-y-1.5"><Label htmlFor="ce-address">Alamat</Label><Input id="ce-address" value={form.address} onChange={e => set('address', e.target.value)} /></div>
@@ -90,11 +96,9 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
             <p className="text-xs text-muted-foreground">{row.foto_rumah ? 'PNG/JPG/GIF/WebP, maks 5 MB. Kosongkan bila tidak mengganti foto.' : 'PNG/JPG/GIF/WebP, maks 5 MB. Boleh dikosongkan.'}</p>
           </div>
           <div className="flex gap-2">
-            <Button type="button" variant="outline" className="flex-1" onClick={() => { setEditing(false); setForm({ name: row.nama_pelanggan || '', address: row.alamat || '', phone: row.whatsapp || '', router_id: row.router_id ? String(row.router_id) : '', package_id: row.package_id ? String(row.package_id) : '', status: row.status || 'aktif' }); setFotoBaru(null); setFotoPreview(''); const el = document.getElementById('ce-foto') as HTMLInputElement | null; if (el) el.value = ''; }}><X className="mr-2 h-4 w-4" />Batal</Button>
             <Button type="submit" disabled={busy} className="flex-1">{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Simpan Perubahan</Button>
           </div>
         </form>
-      </CardContent>
-    </Card>
+    </div>
   );
 }
