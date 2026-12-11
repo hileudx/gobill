@@ -1,0 +1,91 @@
+<%- include('partials/header', { title: 'Reminder WA' }) %>
+<%- include('partials/sidebar') %>
+
+<div class="d-flex align-items-start justify-content-between mb-3">
+  <div>
+    <h2 class="fs-4 fw-bold text-dark">Reminder WA</h2>
+    <p class="small text-body">Kirim peringatan manual untuk tagihan yang mendekati jatuh tempo.</p>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header d-flex align-items-start justify-content-between"><div><div class="fw-semibold text-dark">Filter Reminder</div><div class="small text-body">Pilih rentang jatuh tempo</div></div></div>
+  <div class="card-body">
+    <div class="rounded border p-3 small bg-light text-secondary d-flex align-items-center justify-content-between">
+      <span><i class="fas fa-circle-info me-1"></i> <b>Manual, bukan cronjob.</b> Pesan masuk ke antrean WA. Pending saat ini: <b><%= waPending %></b>.</span>
+      <% if (!waOn) { %><span class="text-danger ms-2">Gateway WA nonaktif.</span><% } %>
+    </div>
+    <form method="get" action="/reminder" class="align-items-end">
+      <div class="col-md-4">
+        <label class="form-label">Jatuh Tempo</label>
+        <select name="hari" class="form-select form-select-sm">
+          <% for (let n=0;n<=7;n++) { %>
+            <option value="<%= n %>" <%= n===hari?'selected':'' %>><%= n===0?'HARI INI':(n===1?'Besok': n+' hari ke depan') %></option>
+          <% } %>
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Periode (opsional)</label>
+        <select name="periode" class="form-select form-select-sm">
+          <option value="">Semua</option>
+          <% periodes.forEach(p => { %><option value="<%= p.periode_bulan %>" <%= p.periode_bulan===periode?'selected':'' %>><%= p.periode_bulan %></option><% }) %>
+        </select>
+      </div>
+      <div class="col-md-auto">
+        <button type="submit" class="btn btn-primary"><i class="fas fa-search me-1"></i> Tampilkan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header d-flex align-items-start justify-content-between">
+    <div>
+      <div class="fw-semibold text-dark">Target Reminder</div>
+      <div class="small text-body">Jatuh tempo <b><%= hariTanggal %></b> • <%= rows.length %> tagihan belum lunas • <%= reminderPending %> sudah pending</div>
+    </div>
+    <div>
+      <% const pesanBaru = rows.length - reminderPending; %>
+      <button type="button" class="btn btn-danger d-inline-flex align-items-center  small fw-medium  <%= pesanBaru ? '' : 'opacity-50 pointer-events-none' %>" onclick="kirimReminder()" data-loading><i class="fas fa-bell me-1"></i> Antrekan Reminder (<%= pesanBaru %>)</button>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="overflow-x-auto">
+      <table id="tblRem" class="table table-hover align-middle small w-100">
+        <thead><tr><th>#</th><th>Pelanggan</th><th>Periode</th><th>Nomor</th><th>Nominal</th><th>Jatuh Tempo</th><th>No. WA</th><th>Antrean</th></tr></thead>
+        <tbody>
+          <% rows.forEach((r, idx) => { %>
+            <tr>
+              <td><%= idx+1 %></td>
+              <td class="fw-semibold"><%= r.cname %></td>
+              <td><%= r.periode_bulan %></td>
+              <td><code class="bg-light border rounded py-1 small font-monospace"><%= r.nomor_tagihan %></code></td>
+              <td><%= rupiah(r.total_tagihan) %></td>
+              <td><%= r.batas_bayar %></td>
+              <td><%= r.whatsapp || '-' %></td>
+              <td><%- r.wa_pending ? '<span class="badge text-bg-info">Pending</span>' : '<span class="badge text-bg-secondary">Belum</span>' %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const remInfo = { hari: <%= hari %>, periode: <%- JSON.stringify(periode) %>, baru: <%= rows.length - reminderPending %>, tanggal: <%- JSON.stringify(hariTanggal) %> };
+document.addEventListener('DOMContentLoaded', function(){ $('#tblRem').DataTable({ responsive:true, autoWidth:false, language: window.DT_LANG || {} }); });
+async function kirimReminder(){
+  if (!remInfo.baru) return;
+  if (!confirm('Antrekan Reminder WA?\n' + remInfo.baru + ' pesan reminder akan dimasukkan ke antrean WA.')) return;
+  showToast('Memproses...', 'info');
+  try {
+    const r = await fetch('/api/wa_send_reminder', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ hari: remInfo.hari, periode: remInfo.periode }) });
+    const j = await r.json();
+    showToast(j.message, j.success ? 'success' : 'error');
+    if (j.success) location.reload();
+  } catch(e) { showToast('Gagal konek ke server: '+e.message, 'error'); }
+}
+</script>
+
+<%- include('partials/footer') %>

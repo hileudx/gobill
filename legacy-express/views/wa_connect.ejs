@@ -1,0 +1,139 @@
+<%- include('partials/header', { title: 'Sambungkan WhatsApp' }) %>
+<%- include('partials/sidebar') %>
+
+<div class="d-flex align-items-start justify-content-between mb-3">
+  <div>
+    <h2 class="fs-4 fw-bold text-dark">Sambungkan WhatsApp</h2>
+    <p class="small text-body"><%= mode === 'baileys' ? 'Hubungkan WhatsApp langsung via Baileys (scan QR dari sini).' : 'Scan QR untuk menghubungkan WhatsApp gateway GOWA.' %></p>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header d-flex align-items-start justify-content-between">
+    <div>
+      <div class="fw-semibold text-dark">Koneksi WhatsApp <span class="badge text-bg-info ms-1" style="font-size:.68rem;vertical-align:middle;"><%= mode === 'baileys' ? 'Baileys' : 'GOWA' %></span></div>
+      <div class="small text-body">Gunakan menu Linked Devices di WhatsApp HP Anda</div>
+    </div>
+    <span id="statusBadge" class="<%= (gowa && gowa.ok) ? 'badge text-bg-success' : 'badge text-bg-warning' %>"><%= (gowa && gowa.ok) ? 'TERHUBUNG' : 'TIDAK TERHUBUNG' %></span>
+  </div>
+  <div class="card-body">
+    <% if (mode === 'gowa' && !base) { %>
+      <div class="rounded border p-3 small alert alert-warning"><b>Base URL GOWA belum diisi.</b> Atur dulu di <a href="/wa/settings">Pengaturan WA</a>.</div>
+    <% } %>
+
+    <div class="rounded border p-3 small bg-light text-secondary d-flex align-items-center justify-content-between">
+      <span>Status: <b id="statusText"><%= (gowa && gowa.ok) ? 'Terhubung' : 'Tidak terhubung' %></b>
+      <% if (mode === 'gowa') { %> • Device: <code><%= device || 'default' %></code><% } %>
+      <div id="statusMsg" class="text-body" style="font-size:.8rem;"><%= gowa ? gowa.message : '' %></div></span>
+    </div>
+
+    <div class="d-flex" style="gap:8px;">
+      <button type="button" id="btnBuatQr" class="btn btn-primary" onclick="buatQr()" data-loading <%= (mode === 'gowa' && !base) ? 'disabled' : '' %>>
+        <i class="fas fa-qrcode me-1"></i> <%= mode === 'baileys' ? 'Buat QR / Hubungkan' : 'Buat QR Baru' %>
+      </button>
+      <button type="button" class="bg-white border text-secondary rounded d-inline-flex align-items-center small fw-medium" onclick="cekStatus()" data-loading><i class="fas fa-sync-alt me-1"></i> Perbarui Status</button>
+      <% if (mode === 'baileys') { %>
+        <button type="button" id="btnLogout" class="border border-danger text-danger rounded d-inline-flex align-items-center small" onclick="logoutWa()" data-loading><i class="fas fa-right-from-bracket me-1"></i> Logout / Putuskan</button>
+      <% } %>
+    </div>
+
+    <div id="qrArea" class="text-center" style="display:none">
+      <div class="d-inline-block p-3 bg-white rounded border">
+        <img id="qrImage" alt="QR Code WhatsApp" style="max-width:320px;width:100%;height:auto">
+      </div>
+      <p id="qrInfo" class="text-body"></p>
+    </div>
+
+    <div class="rounded border p-3 small alert alert-info">
+      <b>Cara pakai:</b> WhatsApp → <b>Perangkat Tertaut</b> → <b>Tautkan Perangkat</b> → scan QR ini. Setelah scan, status akan berubah menjadi terhubung.
+      <% if (mode === 'baileys') { %><div>Mode <b>Baileys</b> berjalan langsung di aplikasi ini (tanpa server GOWA terpisah). Sesi disimpan di server.</div><% } %>
+    </div>
+  </div>
+</div>
+
+<script>
+const MODE = <%- JSON.stringify(mode) %>;
+function setStatus(ok, msg) {
+  const badge = document.getElementById('statusBadge');
+  badge.className = 'badge ' + (ok ? 'badge text-bg-success' : 'badge text-bg-warning');
+  badge.textContent = ok ? 'TERHUBUNG' : 'TIDAK TERHUBUNG';
+  document.getElementById('statusText').textContent = ok ? 'Terhubung' : 'Tidak terhubung';
+  document.getElementById('statusMsg').textContent = msg || '';
+}
+async function buatQr(){
+  const btn = document.getElementById('btnBuatQr');
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/gowa_qr?action=start&t=' + Date.now());
+    const j = await r.json();
+    if (!j.success && !(j.status && j.status.state === 'qr')) {
+      showToast(j.message || 'Unknown error', 'error');
+      setStatus(false, j.message || '');
+      return;
+    }
+    if (j.status && j.status.connected) {
+      setStatus(true, j.message || 'WhatsApp terhubung.');
+      document.getElementById('qrArea').style.display = 'none';
+      showToast(j.message || 'WhatsApp sudah terhubung.', 'success');
+      return;
+    }
+    if (j.qr_image_url) {
+      document.getElementById('qrImage').src = j.qr_image_url + (j.qr_image_url.includes('?') ? '&' : '?') + 't=' + Date.now();
+      document.getElementById('qrArea').style.display = 'd-block';
+      document.getElementById('qrInfo').textContent = (j.device_id ? ('Device ID: ' + j.device_id + ' • ') : '') + 'Scan QR dengan WhatsApp. QR akan diperbarui otomatis.';
+      setStatus(false, j.message || 'Menunggu scan QR...');
+      if (MODE === 'baileys') startPolling();
+    } else {
+      setStatus(false, j.message || 'QR belum tersedia, coba lagi sebentar.');
+      if (MODE === 'baileys') startPolling();
+    }
+  } catch(e) {
+    showToast('Gagal konek ke server: ' + e.message, 'error');
+  } finally {
+    btn.disabled = <%= (mode === 'gowa' && !base) ? 'true' : 'false' %>;
+  }
+}
+let pollTimer = null;
+function startPolling(){
+  if (pollTimer) return;
+  pollTimer = setInterval(cekStatus, 4000);
+}
+function stopPolling(){ if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
+async function cekStatus(){
+  try {
+    const r = await fetch('/api/gowa_qr?action=status&t=' + Date.now());
+    const j = await r.json();
+    const st = j.status || {};
+    const ok = !!(st.connected || j.success && st.connected);
+    setStatus(ok, j.message || (st.message || ''));
+    if (ok) {
+      document.getElementById('qrArea').style.display = 'none';
+      stopPolling();
+      return;
+    }
+    if (j.qr_image_url) {
+      document.getElementById('qrImage').src = j.qr_image_url + (j.qr_image_url.includes('?') ? '&' : '?') + 't=' + Date.now();
+      document.getElementById('qrArea').style.display = 'd-block';
+      document.getElementById('qrInfo').textContent = 'Scan QR dengan WhatsApp. Status dicek otomatis...';
+    }
+  } catch(e) { /* ignore */ }
+}
+async function logoutWa(){
+  if (!confirm('Putuskan WhatsApp?\nSesi WhatsApp akan logout dan perlu scan QR ulang.')) return;
+  try {
+    const r = await fetch('/api/gowa_qr?action=logout&t=' + Date.now());
+    const j = await r.json();
+    setStatus(false, j.message || 'Logout.');
+    document.getElementById('qrArea').style.display = 'none';
+    stopPolling();
+    showToast(j.message || 'Logout berhasil.', 'success');
+  } catch(e) {
+    showToast(e.message, 'error');
+  }
+}
+<% if (mode === 'baileys') { %>
+document.addEventListener('DOMContentLoaded', function(){ cekStatus(); });
+<% } %>
+</script>
+
+<%- include('partials/footer') %>

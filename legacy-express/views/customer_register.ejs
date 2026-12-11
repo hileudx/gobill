@@ -1,0 +1,117 @@
+<%- include('partials/header', { title: 'Register Pelanggan' }) %>
+<%- include('partials/sidebar') %>
+
+<div class="d-flex align-items-start justify-content-between mb-3">
+  <div>
+    <h2 class="fs-4 fw-bold text-dark">Register Pelanggan</h2>
+    <p class="small text-body">Tambahkan pelanggan baru ke sistem.</p>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card shadow-sm h-100">
+      <div class="card-header d-flex align-items-start justify-content-between">
+        <div>
+          <div class="fw-semibold text-dark">Form Registrasi Pelanggan</div>
+          <div class="small text-body">Isi data pelanggan. Username PPPoE akan dibuat otomatis jika dikosongkan.</div>
+        </div>
+        <span class="rounded bg-light text-secondary d-flex align-items-center justify-content-center"><i class="fas fa-user-plus"></i></span>
+      </div>
+      <div class="card-body">
+        <form method="post" action="/customers">
+          <div class="mb-3">
+            <label class="form-label">Nama Pelanggan <span class="text-danger">*</span></label>
+            <input name="name" class="form-control form-control-sm" required placeholder="Nama lengkap pelanggan">
+          </div>
+          <div class="mb-3">
+            <div class="mb-3">
+              <label class="form-label">HP / WhatsApp</label>
+              <input name="phone" class="form-control form-control-sm" placeholder="08xxxxxxxxxx">
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Username PPPoE (opsional)</label>
+              <select name="username_pppoe" id="pppoeSelect" class="form-select form-select-sm">
+                <option value="" selected>Pilih router dulu...</option>
+              </select>
+              <div class="small text-body">Daftar diambil dari /ppp/secret router terpilih. Kosongkan = auto-generate.</div>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Alamat</label>
+            <textarea name="address" class="form-control form-control-sm" rows="2" placeholder="Alamat pemasangan"></textarea>
+          </div>
+          <div class="mb-3">
+            <div class="mb-3">
+              <label class="form-label">Router</label>
+              <select name="router_id" id="routerSelect" class="form-select form-select-sm">
+                <option value="">- Pilih Router -</option>
+                <% routers.forEach(r => { %>
+                  <option value="<%= r.id %>"><%= r.lokasi_site || r.ip_address %></option>
+                <% }) %>
+              </select>
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Paket <span class="text-danger">*</span></label>
+              <select name="package_id" class="form-select form-select-sm" required>
+                <option value="">- Pilih Paket -</option>
+                <% packages.forEach(p => { %>
+                  <option value="<%= p.id %>"><%= p.nama_paket %> - <%= rupiah(p.harga) %></option>
+                <% }) %>
+              </select>
+            </div>
+          </div>
+
+          <div class="d-flex" style="gap:8px;flex-wrap:wrap;">
+            <button type="submit" class="btn btn-primary" data-loading><i class="fas fa-save me-1"></i> Simpan Pelanggan</button>
+            <a href="/customers" class="bg-white border text-secondary rounded d-inline-flex align-items-center small fw-medium">Batal</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header d-flex align-items-start justify-content-between">
+        <div><div class="fw-semibold text-dark">Info</div><div class="small text-body">Catatan registrasi</div></div>
+      </div>
+      <div class="card-body">
+        <ul class="ps-3 text-body" style="line-height:1.8;">
+          <li>Username PPPoE otomatis dibuat jika kosong.</li>
+          <li>Jika nomor WhatsApp diisi dan gateway WA aktif, pesan aktivasi akan diantrikan.</li>
+          <li>Setelah disimpan, Anda akan diarahkan ke daftar pelanggan.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function(){
+  var routerSel = document.getElementById('routerSelect');
+  var pppoeSel = document.getElementById('pppoeSelect');
+  function esc(s){ return String(s||'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'); }
+  function loadSecrets(){
+    var rid = routerSel.value;
+    if (!rid) { pppoeSel.innerHTML = '<option value="" selected>Pilih router dulu...</option>'; return; }
+    pppoeSel.innerHTML = '<option value="">Memuat /ppp/secret...</option>';
+    fetch('/api/ppp_secrets?router_id=' + encodeURIComponent(rid))
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if (!j.success) { pppoeSel.innerHTML = '<option value="">(Auto-generate)</option>'; showToast(j.message || 'Gagal ambil daftar PPPoE.', 'error'); return; }
+        var html = '<option value="">(Auto-generate)</option>';
+        j.secrets.forEach(function(s){
+          var label = s.name + (s.service ? ' (' + s.service + ')' : '') + (s.remoteAddress ? ' - ' + s.remoteAddress : '');
+          html += '<option value="' + esc(s.name) + '">' + esc(label) + '</option>';
+        });
+        pppoeSel.innerHTML = html;
+      })
+      .catch(function(e){ pppoeSel.innerHTML = '<option value="">(Auto-generate)</option>'; showToast('Gagal ambil daftar PPPoE: ' + e.message, 'error'); });
+  }
+  routerSel.addEventListener('change', loadSecrets);
+  if (routerSel.value) loadSecrets();
+});
+</script>
+
+<%- include('partials/footer') %>

@@ -1,0 +1,59 @@
+<%- include('partials/header', { title: 'Unmanaged PPPoE' }) %>
+<%- include('partials/sidebar') %>
+
+<div class="d-flex align-items-start justify-content-between mb-3">
+  <div>
+    <h2 class="fs-4 fw-bold text-dark">Unmanaged PPPoE</h2>
+    <p class="small text-body">User PPPoE aktif di MikroTik yang belum terdaftar sebagai pelanggan.</p>
+  </div>
+  <div class="d-flex align-items-center">
+    <a href="/unmanaged" class="btn btn-primary" data-loading><i class="fas fa-rotate me-1"></i> Scan Ulang</a>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header d-flex align-items-start justify-content-between">
+    <div><div class="fw-semibold text-dark">Sesi Aktif Belum Terdaftar</div><div class="small text-body"><%= rows.length %> sesi ditemukan<%= down.length ? ' • ' + down.length + ' router offline' : '' %></div></div>
+  </div>
+  <div class="card-body">
+    <% if (down.length) { %>
+      <div class="rounded border p-3 small alert alert-warning">
+        <i class="fas fa-triangle-exclamation me-1"></i> Router berikut tidak bisa dijangkau: <b><%= down.join(', ') %></b>. Sesi dari router ini tidak ditampilkan.
+      </div>
+    <% } %>
+    <% if (rows.length === 0) { %>
+      <div class="rounded border p-3 small alert alert-success">
+        <i class="fas fa-circle-check me-1"></i> Semua sesi PPPoE aktif sudah terdaftar sebagai pelanggan. Tidak ada data unmanaged.
+      </div>
+    <% } else { %>
+      <div class="rounded border p-3 small alert alert-info">
+        <i class="fas fa-circle-info me-1"></i> Sesi ini aktif di MikroTik tapi belum ada di database pelanggan. Tambahkan pelanggan baru melalui menu <a href="/customers">Pelanggan</a>.
+      </div>
+    <% } %>
+    <div class="overflow-x-auto">
+      <table id="tblUnmanaged" class="table table-hover align-middle small w-100">
+        <thead><tr><th>Router</th><th>User PPPoE</th><th>IP</th><th>Service</th><th>Uptime</th><th>Aksi</th></tr></thead>
+        <tbody>
+          <% rows.forEach(s => { %>
+            <tr>
+              <td><%= s.router_name %></td>
+              <td><code class="bg-light border rounded py-1 small font-monospace"><%= s.username %></code></td>
+              <td><%= s.ip %></td>
+              <td><%= s.service %></td>
+              <td><%= s.uptime %></td>
+              <td><button class="bg-primary text-light rounded d-inline-flex align-items-center small" onclick="remoteUnmanaged(<%= s.router_id %>, '<%- String(s.username).replace(/'/g, "\\'") %>')" title="Remote ke modem pelanggan"><i class="fas fa-desktop"></i> Remote</button></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function(){
+  $('#tblUnmanaged').DataTable({ responsive:true, autoWidth:false, language: window.DT_LANG || {} });
+});
+</script>
+
+<%- include('partials/footer') %>

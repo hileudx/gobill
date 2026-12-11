@@ -1,0 +1,87 @@
+<%- include('partials/header', { title: 'Topologi ODP' }) %>
+<%- include('partials/sidebar') %>
+
+<div class="d-flex align-items-start justify-content-between mb-3">
+  <div>
+    <h2 class="fs-4 fw-bold text-dark">Topologi / ODP</h2>
+    <p class="small text-body">Catat titik ODP dan koordinat lokasi untuk operasional lapangan.</p>
+  </div>
+  <div class="d-flex align-items-center">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalOdp"><i class="fas fa-plus me-1"></i> Tambah ODP</button>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header d-flex align-items-start justify-content-between">
+    <div><div class="fw-semibold text-dark">Daftar ODP</div><div class="small text-body">Total <%= rows.length %> titik ODP</div></div>
+  </div>
+  <div class="card-body">
+    <div class="rounded border p-3 small bg-light text-secondary d-flex align-items-center justify-content-between">
+      <span><i class="fas fa-map-location-dot me-1"></i> Format koordinat: <code>-6.894505, 107.532571</code>. Bisa juga paste link Google Maps.</span>
+    </div>
+    <div class="overflow-x-auto">
+      <table id="tblOdp" class="table table-hover align-middle small w-100">
+        <thead><tr><th>#</th><th>Nama ODP</th><th>Koordinat</th><th>Peta</th><th>Aksi</th></tr></thead>
+        <tbody>
+          <% rows.forEach((o, idx) => { 
+               const hasLat = o.latitude !== null && o.longitude !== null;
+               const mapUrl = hasLat ? ('https://www.google.com/maps?q=' + o.latitude + ',' + o.longitude) : (o.koordinat ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(o.koordinat) : null);
+          %>
+            <tr>
+              <td><%= idx+1 %></td>
+              <td class="fw-semibold"><%= o.nama_odp %></td>
+              <td>
+                <%= o.koordinat || '-' %>
+                <% if (hasLat) { %><div class="text-body" style="font-size:.75rem;">lat <%= o.latitude %>, lng <%= o.longitude %></div><% } %>
+              </td>
+              <td>
+                <% if (mapUrl) { %><a href="<%= mapUrl %>" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm"><i class="fas fa-map-marker-alt me-1"></i> Buka</a><% } else { %><span class="text-body">-</span><% } %>
+              </td>
+              <td class="text-nowrap">
+                <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalOdp"
+                  data-id="<%= o.id %>" data-nama="<%- (o.nama_odp||'').replace(/"/g,'&quot;') %>" data-koordinat="<%- (o.koordinat||'').replace(/"/g,'&quot;') %>"><i class="fas fa-pen"></i></button>
+                <form method="post" action="/topologi" style="display:inline-block" onsubmit="return confirm('Hapus ODP ini?')">
+                  <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<%= o.id %>">
+                  <button type="submit" class="border border-danger text-danger rounded d-inline-flex align-items-center small"><i class="fas fa-trash"></i></button>
+                </form>
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="modalOdp" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+      <form method="post" action="/topologi">
+      <div class="modal-header"><h5 class="fw-semibold text-dark" id="modalOdpLabel">Tambah ODP</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">
+      <div class="mb-3">
+        <input type="hidden" name="id" id="odpId" value="0">
+        <input type="hidden" name="action" id="odpAction" value="add">
+        <div class="mb-3"><label class="form-label">Nama ODP</label><input name="nama_odp" id="odpNama" class="form-control form-control-sm" required placeholder="mis. ODP-01 Kp. Dadap"></div>
+        <div class="mb-3"><label class="form-label">Titik Koordinat (opsional)</label><input name="koordinat" id="odpKoord" class="form-control form-control-sm" placeholder="mis. -6.894505, 107.532571"></div>
+      </div>
+      </div><div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-primary" id="btnSaveOdp">Simpan</button></div>
+    </form>
+  </div></div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function(){
+  $('#tblOdp').DataTable({ responsive:true, autoWidth:false, language: window.DT_LANG || {} });
+  document.getElementById('modalOdp').addEventListener('modalopen', function(e){
+    const b = (e.detail && e.detail.relatedTarget) || e.relatedTarget, m = $(e.currentTarget);
+    const id = Number((b.dataset.id || '') || 0);
+    const edit = id > 0;
+    m.find('.modal-title').text(edit ? 'Edit ODP' : 'Tambah ODP');
+    m.find('#odpAction').val(edit ? 'edit' : 'add');
+    m.find('#odpId').val(edit ? id : 0);
+    m.find('#odpNama').val(edit ? ((b.dataset.nama || '') || '') : '');
+    m.find('#odpKoord').val(edit ? ((b.dataset.koordinat || '') || '') : '');
+    m.find('#btnSaveOdp').text(edit ? 'Perbarui' : 'Simpan');
+  });
+});
+</script>
+
+<%- include('partials/footer') %>

@@ -1,0 +1,162 @@
+<%- include('partials/header', { title: 'Pelanggan' }) %>
+<%- include('partials/sidebar') %>
+
+<div class="d-flex align-items-start justify-content-between mb-3">
+  <div>
+    <h2 class="fs-4 fw-bold text-dark">Pelanggan</h2>
+    <p class="small text-body">Kelola data pelanggan PPPoE dan status koneksi.</p>
+  </div>
+  <div class="d-flex align-items-center"></div>
+</div>
+
+<% if (filterLabel) { %>
+  <div class="rounded border p-3 small bg-light text-secondary d-flex align-items-center justify-content-between">
+    <span><i class="fas fa-filter me-1"></i> Filter: <b><%= filterLabel %></b> ( <%= rows.length %> data )</span>
+    <a href="/customers" class="text-primary text-decoration-underline fw-medium ms-2">Tampilkan semua</a>
+  </div>
+<% } %>
+
+<div class="card shadow-sm">
+  <div class="card-header d-flex align-items-start justify-content-between">
+    <div><div class="fw-semibold text-dark">Daftar Pelanggan</div><div class="small text-body">Total <%= rows.length %> pelanggan</div></div>
+  </div>
+  <div class="card-body">
+    <div class="overflow-x-auto">
+      <table id="tblPelanggan" class="table table-hover align-middle small w-100">
+        <thead><tr><th>Nama</th><th>User PPPoE</th><th>Alamat</th><th>Paket</th><th>Status</th><th>Koneksi</th><th>Aksi</th></tr></thead>
+        <tbody>
+          <% rows.forEach(c => { %>
+            <tr>
+              <td class="fw-semibold"><%= c.nama_pelanggan %></td>
+              <td><code class="bg-light border rounded py-1 small font-monospace"><%= c.pppoe_username || '-' %></code></td>
+              <td><%= c.alamat || '-' %></td>
+              <td><%= c.package_name || '-' %></td>
+              <td><span class="<%= c.status === 'isolir' ? 'badge text-bg-danger' : 'badge text-bg-success' %>"><%= c.status %></span></td>
+              <td><span class="<%= c.status_koneksi === 'online' ? 'badge text-bg-success' : 'badge text-bg-secondary' %>"><%= c.status_koneksi || '-' %></span></td>
+              <td class="text-nowrap">
+                <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalDetail"
+                  data-id="<%= c.id %>" data-name="<%- (c.nama_pelanggan||'').replace(/"/g,'&quot;') %>"
+                  data-pppoe="<%- (c.pppoe_username||'').replace(/"/g,'&quot;') %>"
+                  data-phone="<%- (c.whatsapp||'').replace(/"/g,'&quot;') %>"
+                  data-address="<%- (c.alamat||'').replace(/"/g,'&quot;') %>"
+                  data-router="<%= c.router_id || '' %>" data-package="<%= c.package_id || '' %>"
+                  data-status="<%= c.status %>" data-koneksi="<%= c.status_koneksi || '-' %>"
+                  data-ip="<%= c.ip || '-' %>" data-lastseen="<%= c.last_seen || '-' %>"
+                  data-packagename="<%- (c.package_name||'-').replace(/"/g,'&quot;') %>"
+                  data-routername="<%- (c.router_name||'-').replace(/"/g,'&quot;') %>"><i class="fas fa-eye"></i> Detail</button>
+                <button class="bg-primary text-light rounded d-inline-flex align-items-center small" onclick="remoteCust(<%= c.id %>)" title="Remote ke modem pelanggan"><i class="fas fa-desktop"></i> Remote</button>
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Detail -->
+<div class="modal fade" id="modalDetail" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+      <div class="modal-header"><h5 class="fw-semibold text-dark">Detail Pelanggan</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">
+    <div>
+      <table class="table table-hover align-middle small w-100">
+        <tr><th>Nama</th><td class="d-name"></td></tr>
+        <tr><th>User PPPoE</th><td class="d-pppoe"></td></tr>
+        <tr><th>WhatsApp</th><td class="d-phone"></td></tr>
+        <tr><th>Alamat</th><td class="d-address"></td></tr>
+        <tr><th>Paket</th><td class="d-package"></td></tr>
+        <tr><th>Router</th><td class="d-router"></td></tr>
+        <tr><th>Status</th><td class="d-status"></td></tr>
+        <tr><th>Koneksi</th><td class="d-koneksi"></td></tr>
+        <tr><th>IP</th><td class="d-ip"></td></tr>
+        <tr><th>Last Seen</th><td class="d-lastseen"></td></tr>
+      </table>
+    </div>
+    </div><div class="modal-footer justify-content-between">
+      <div>
+        <button type="button" class="bg-primary text-light rounded d-inline-flex align-items-center small" id="btnDetailRemote"><i class="fas fa-desktop"></i> Remote</button>
+        <% if (isSuperAdmin) { %>
+          <button type="button" class="bg-warning text-light rounded d-inline-flex align-items-center small" id="btnDetailEdit"><i class="fas fa-pen"></i> Edit</button>
+          <form method="post" action="/customers/delete/" id="frmDetailHapus" style="display:inline-block" onsubmit="return confirm('Hapus pelanggan ini?')">
+            <button type="submit" class="border border-danger text-danger rounded d-inline-flex align-items-center small"><i class="fas fa-trash"></i> Hapus</button>
+          </form>
+        <% } %>
+      </div>
+      <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
+    </div>
+  </div></div>
+</div>
+
+<% if (isSuperAdmin) { %>
+<!-- Modal Edit -->
+<div class="modal fade" id="modalEdit" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+      <form method="post" action="/customers">
+      <div class="modal-header"><h5 class="fw-semibold text-dark">Edit Pelanggan</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">
+      <div class="mb-3">
+        <input type="hidden" name="id">
+        <div class="mb-3"><label class="form-label">Username PPPoE</label><input class="form-control form-control-sm pppoe-val" readonly disabled></div>
+        <div class="mb-3"><label class="form-label">Nama</label><input name="name" class="form-control form-control-sm" required></div>
+        <div class="mb-3"><label class="form-label">HP / WhatsApp</label><input name="phone" class="form-control form-control-sm"></div>
+        <div class="mb-3"><label class="form-label">Alamat</label><input name="address" class="form-control form-control-sm"></div>
+        <div class="mb-3"><label class="form-label">Router</label>
+          <select name="router_id" class="form-select form-select-sm"><option value="">- Router -</option>
+            <% routers.forEach(r => { %><option value="<%= r.id %>"><%= r.lokasi_site || r.ip_address %></option><% }) %>
+          </select>
+        </div>
+        <div class="mb-3"><label class="form-label">Paket</label>
+          <select name="package_id" class="form-select form-select-sm" required>
+            <% packages.forEach(p => { %><option value="<%= p.id %>"><%= p.nama_paket %></option><% }) %>
+          </select>
+        </div>
+        <div class="mb-3"><label class="form-label">Status</label>
+          <select name="status" class="form-select form-select-sm"><option value="aktif">aktif</option><option value="isolir">isolir</option></select>
+        </div>
+      </div>
+      </div><div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-primary">Simpan Perubahan</button></div>
+    </form>
+  </div></div>
+</div>
+<% } %>
+
+<script>
+document.addEventListener('DOMContentLoaded', function(){
+  $('#tblPelanggan').DataTable({ responsive:true, autoWidth:false, language: window.DT_LANG || {}, order:[[0,'asc']] });
+  let current = {};
+  document.getElementById('modalDetail').addEventListener('modalopen', function(e){
+    const b = (e.detail && e.detail.relatedTarget) || e.relatedTarget;
+    current = {
+      id:(b.dataset.id || ''), name:(b.dataset.name || ''), pppoe:(b.dataset.pppoe || ''), phone:(b.dataset.phone || ''),
+      address:(b.dataset.address || ''), router:(b.dataset.router || ''), package:(b.dataset.package || ''),
+      status:(b.dataset.status || ''), koneksi:(b.dataset.koneksi || ''), ip:(b.dataset.ip || ''),
+      lastseen:(b.dataset.lastseen || ''), packagename:(b.dataset.packagename || ''), routername:(b.dataset.routername || '')
+    };
+    const m=$(e.currentTarget);
+    m.find('.d-name').text(current.name||'-');
+    m.find('.d-pppoe').text(current.pppoe||'-');
+    m.find('.d-phone').text(current.phone||'-');
+    m.find('.d-address').text(current.address||'-');
+    m.find('.d-package').text(current.packagename||'-');
+    m.find('.d-router').text(current.routername||'-');
+    m.find('.d-status').html('<span class="badge ' + (current.status==='isolir'?'badge text-bg-danger':'badge text-bg-success')+'">'+current.status+'</span>');
+    m.find('.d-koneksi').html('<span class="badge ' + (current.koneksi==='online'?'badge text-bg-success':'badge text-bg-secondary')+'">'+current.koneksi+'</span>');
+    m.find('.d-ip').text(current.ip||'-');
+    m.find('.d-lastseen').text(current.lastseen||'-');
+    $('#frmDetailHapus').attr('action','/customers/delete/'+current.id);
+  });
+  $('#btnDetailRemote')?.addEventListener('click', function(){ remoteCust(current.id); });
+  $('#btnDetailEdit')?.addEventListener('click', function(){
+    var md=document.getElementById('modalDetail'); if (window.bootstrap) bootstrap.Modal.getInstance(md)?.hide();
+    const m = $('#modalEdit');
+    m.find('[name=id]').val(current.id);
+    m.find('.pppoe-val').val(current.pppoe||'');
+    m.find('[name=name]').val(current.name||'');
+    m.find('[name=phone]').val(current.phone||'');
+    m.find('[name=address]').val(current.address||'');
+    m.find('[name=router_id]').val(current.router||'');
+    m.find('[name=package_id]').val(current.package||'');
+    m.find('[name=status]').val(current.status||'aktif');
+    window.openModal('modalEdit');
+  });
+});
+</script>
+
+<%- include('partials/footer') %>

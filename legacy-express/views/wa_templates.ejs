@@ -1,0 +1,47 @@
+<%- include('partials/header', { title: 'Template WhatsApp' }) %>
+<%- include('partials/sidebar') %>
+
+<div class="d-flex align-items-start justify-content-between mb-3">
+  <div>
+    <h2 class="fs-4 fw-bold text-dark">Template Pesan WA</h2>
+    <p class="small text-body">Atur template pesan tagihan, kwitansi, aktivasi, dan reminder.</p>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header d-flex align-items-start justify-content-between">
+    <div><div class="fw-semibold text-dark">Template Pesan</div><div class="small text-body">Gunakan variabel seperti <code>{nama}</code>, <code>{periode}</code>, <code>{nominal}</code></div></div>
+  </div>
+  <div class="card-body">
+    <form method="post" action="/wa/templates">
+      <div class="mb-3">
+        <label class="form-label">Template Tagihan</label>
+        <textarea name="wa_tpl_tagihan" class="form-control form-control-sm" rows="3"><%= cfg.tpl_tagihan %></textarea>
+        <small class="text-body">Variabel: <code>{salam}</code> <code>{nama}</code> <code>{periode}</code> <code>{nominal}</code> <code>{nomor}</code> <code>{jatuh_tempo}</code></small>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Template Kwitansi</label>
+        <textarea name="wa_tpl_kwitansi" class="form-control form-control-sm" rows="3"><%= cfg.tpl_kwitansi %></textarea>
+        <small class="text-body">Variabel: <code>{salam}</code> <code>{nama}</code> <code>{periode}</code> <code>{nominal}</code> <code>{nomor}</code> <code>{tanggal_lunas}</code> <code>{admin}</code></small>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Template Aktivasi Pelanggan Baru</label>
+        <textarea name="wa_tpl_aktivasi" class="form-control form-control-sm" rows="5"><%= cfg.tpl_aktivasi %></textarea>
+        <small class="text-body">Variabel: <code>{nama}</code> <code>{ppp}</code> <code>{salam}</code></small>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Template Reminder (Hari Terakhir)</label>
+        <textarea name="wa_tpl_reminder" class="form-control form-control-sm" rows="4"><%= cfg.tpl_reminder %></textarea>
+        <small class="text-body">Variabel: <code>{salam}</code> <code>{nama}</code> <code>{periode}</code> <code>{nominal}</code> <code>{nomor}</code> <code>{jatuh_tempo}</code></small>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Variasi Salam (satu per baris, dipilih acak)</label>
+        <textarea name="wa_salam_list" class="form-control form-control-sm" rows="3"><%= cfg.salam %></textarea>
+        <small class="text-body">Gunakan <code>{salam}</code> di template agar pesan bervariasi.</small>
+      </div>
+      <button class="btn btn-primary" data-loading><i class="fas fa-save me-1"></i> Simpan Template</button>
+    </form>
+  </div>
+</div>
+
+<%- include('partials/footer') %>
