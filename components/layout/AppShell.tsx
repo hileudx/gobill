@@ -126,7 +126,7 @@ export default function AppShell({ user, appName, appLogo, pendingQ, children }:
                 <DropdownMenuContent className="w-56" align="end" side="top">
                   <DropdownMenuLabel>{user?.name}<div className="text-xs font-normal text-muted-foreground">@{user?.username}</div></DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem asChild><Link href="/profile"><KeyRound className="mr-2 h-4 w-4" />Ganti Password</Link></DropdownMenuItem>
+                  <DropdownMenuItem asChild><Link href="/profile"><KeyRound className="mr-2 h-4 w-4" />Ubah Profile</Link></DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => logout()}><LogOut className="mr-2 h-4 w-4" />Logout</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
