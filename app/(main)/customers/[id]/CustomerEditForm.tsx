@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
-import { Loader2 } from 'lucide-react';
+import { Pencil, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -13,6 +13,7 @@ import { apiPost } from '@/components/shared/ui';
 
 export default function CustomerEditForm({ row, routers, packages }: any) {
   const router = useRouter();
+  const [editing, setEditing] = React.useState(false);
   const [form, setForm] = React.useState({ name: row.nama_pelanggan || '', address: row.alamat || '', phone: row.whatsapp || '', router_id: row.router_id ? String(row.router_id) : '', package_id: row.package_id ? String(row.package_id) : '', status: row.status || 'aktif' });
   const [fotoBaru, setFotoBaru] = React.useState<File | null>(null);
   const [fotoPreview, setFotoPreview] = React.useState('');
@@ -50,11 +51,23 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
         toast.success(data.message || 'Pelanggan berhasil diubah.');
       }
       router.refresh();
+      setEditing(false);
     } catch {
       toast.error('Gagal menghubungi server');
     } finally {
       setBusy(false);
     }
+  }
+
+  if (!editing) {
+    return (
+      <Card>
+        <CardHeader><CardTitle>Ubah Pelanggan</CardTitle><CardDescription>{row.nama_pelanggan} ({row.pppoe_username || '-'})</CardDescription></CardHeader>
+        <CardContent>
+          <Button type="button" className="w-full" onClick={() => setEditing(true)}><Pencil className="mr-2 h-4 w-4" />Edit Pelanggan</Button>
+        </CardContent>
+      </Card>
+    );
   }
 
   return (
@@ -76,7 +89,10 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
             <Input id="ce-foto" type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={pilihFoto} />
             <p className="text-xs text-muted-foreground">{row.foto_rumah ? 'PNG/JPG/GIF/WebP, maks 5 MB. Kosongkan bila tidak mengganti foto.' : 'PNG/JPG/GIF/WebP, maks 5 MB. Boleh dikosongkan.'}</p>
           </div>
-          <Button type="submit" disabled={busy} className="w-full">{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Simpan Perubahan</Button>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" className="flex-1" onClick={() => { setEditing(false); setForm({ name: row.nama_pelanggan || '', address: row.alamat || '', phone: row.whatsapp || '', router_id: row.router_id ? String(row.router_id) : '', package_id: row.package_id ? String(row.package_id) : '', status: row.status || 'aktif' }); setFotoBaru(null); setFotoPreview(''); const el = document.getElementById('ce-foto') as HTMLInputElement | null; if (el) el.value = ''; }}><X className="mr-2 h-4 w-4" />Batal</Button>
+            <Button type="submit" disabled={busy} className="flex-1">{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Simpan Perubahan</Button>
+          </div>
         </form>
       </CardContent>
     </Card>

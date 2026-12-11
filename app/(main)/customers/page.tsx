@@ -48,7 +48,7 @@ export default async function CustomersPage({ searchParams }: any) {
               <TableHeader><TableRow><TableHead>Pelanggan</TableHead><TableHead>PPPoE / Paket</TableHead><TableHead>Router</TableHead><TableHead>WA</TableHead><TableHead>Status</TableHead><TableHead>Koneksi</TableHead><TableHead className="text-right">Aksi</TableHead></TableRow></TableHeader>
               <TableBody>{rows.map((r:any)=>(
                 <TableRow key={r.id}>
-                  <TableCell><div className="font-medium"><Link href={'/customers/' + r.id} className="hover:underline">{r.nama_pelanggan}</Link></div><div className="text-xs text-muted-foreground">{r.alamat||'-'}</div></TableCell>
+                  <TableCell><div className="font-medium">{r.nama_pelanggan}</div><div className="text-xs text-muted-foreground">{r.alamat||'-'}</div></TableCell>
                   <TableCell><div className="font-mono text-xs">{r.pppoe_username||'-'}</div><div className="text-xs">{r.package_name||'-'}{r.package_price?` • ${rupiah(r.package_price)}`:''}</div></TableCell>
                   <TableCell>{r.router_name||'-'}</TableCell>
                   <TableCell>{r.whatsapp||'-'}</TableCell>
