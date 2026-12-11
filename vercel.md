@@ -1,6 +1,6 @@
 # Cara Upload GoBill ke Vercel
 
-Proyek ini sudah disiapkan untuk Vercel: database Supabase (`SUPABASE_DB_URL`), cron lewat Vercel Cron (`vercel.json` -> `/api/cron/tick` tiap 5 menit), Node 22 (`.nvmrc`), dan Baileys dimatikan otomatis di serverless (`VERCEL` env) — untuk WA di Vercel pakai mode **GOWA** (gateway eksternal).
+Proyek ini sudah disiapkan untuk Vercel: database Supabase (`SUPABASE_DB_URL`), cron lewat Vercel Cron (`vercel.json` -> `/api/cron/tick` 1x sehari jam 07:00 WIB — batas gratis/Hobby), Node 22 (`.nvmrc`), dan Baileys dimatikan otomatis di serverless (`VERCEL` env) — untuk WA di Vercel pakai mode **GOWA** (gateway eksternal).
 
 ## Langkah 1 — Push kode ke GitHub
 
@@ -44,7 +44,7 @@ git push -u origin main
 2. Cek halaman **Dashboard**, **Pelanggan**, **Tagihan** — data harus sama dengan Supabase lokal (karena database-nya sama).
 3. Cek menu **Router**: pastikan MikroTik bisa dijangkau dari internet (Vercel tidak bisa menjangkau IP LAN/router di balik NAT — gunakan domain/IP publik atau tunnel seperti VPN).
 4. Untuk WhatsApp: buka **Pengaturan WA**, ubah mode gateway ke **GOWA** dan isi URL/token gateway eksternal kamu. Mode Baileys bawaan **tidak jalan di Vercel** (butuh proses persisten/server biasa).
-5. Cron reminder/isolir jalan otomatis tiap 5 menit lewat Vercel Cron — terlihat di dashboard Vercel → tab **Cron Jobs**.
+5. Cron jalan 1x sehari jam 07:00 WIB lewat Vercel Cron (batas plan gratis/Hobby: 1x sehari) — semua job yang aktif di menu Cron dijalankan di tick itu; setting interval (menit) di UI hanya berlaku untuk server Node lokal, bukan di Vercel — terlihat di dashboard Vercel → tab **Cron Jobs**.
 
 ## Catatan penting
 

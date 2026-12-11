@@ -441,15 +441,18 @@ export async function cronRunJob(key, opts = {}) {
   }
 }
 
-export async function cronTick() {
+export async function cronTick(opts:any = {}) {
+  // opts.force=true (Vercel Cron gratis = 1x/hari): jalankan semua job aktif tanpa cek interval.
+  // opts.wait=true: tunggu job selesai (agar tidak terpotong termination fungsi serverless).
   for (const def of cronJobDefs()) {
     const cfg = await cronGetConfig(def.key, def);
     if (!cfg.enabled) continue;
     if (cronState.running[def.key]) continue;
     const lastRunMs = cfg.lastRun ? Date.parse(cfg.lastRun.replace(' ', 'T')) : 0;
     const dueMs = (lastRunMs || 0) + (cfg.intervalMin * 60 * 1000);
-    if (Date.now() < dueMs) continue;
-    // run in background (no await blocking other jobs)
+    if (!opts.force && Date.now() < dueMs) continue;
+    // Di serverless tunggu sampai selesai; di Node lokal biarkan background.
+    if (opts.wait) { await cronRunJob(def.key).then(r => console.log(`[CRON] ${def.key}: ${r.message || r.success}`)).catch(e => console.error(`[CRON] ${def.key} error:`, e.message)); continue; }
     cronRunJob(def.key).then(r => {
       console.log(`[CRON] ${def.key}: ${r.message || r.success}`);
     }).catch(e => console.error(`[CRON] ${def.key} error:`, e.message));

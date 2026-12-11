@@ -10,6 +10,6 @@ export async function GET(req: Request) {
   if (secret && req.headers.get('authorization') !== `Bearer ${secret}`) {
     return NextResponse.json({ success:false, message:'Unauthorized' }, { status:401 });
   }
-  await cronTick();
+  await cronTick({ force: true, wait: true });
   return NextResponse.json({ success:true, message:'Cron tick selesai.' });
 }
