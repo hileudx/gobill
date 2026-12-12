@@ -6,14 +6,13 @@ import { waNormalizePhone, waRender, waDefaultTpl, nowLocal } from '@/lib/server
 import { RouterOSClient } from '@/lib/server/routeros';
 import { decryptRouter } from '@/lib/server/crypto';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import { saveUpload } from '@/lib/server/storage';
 export const runtime = 'nodejs'; export const dynamic = 'force-dynamic';
-// Foto rumah pelanggan (opsional): disimpan di data/uploads, ditampilkan via /assets/img/<file>
+// Foto rumah pelanggan (opsional): disimpan ke Cloudflare R2 (fallback disk lokal bila env R2 kosong)
 function fotoExtOf(mime: string, name: string) {
   const byMime: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' };
   if (byMime[mime]) return byMime[mime];
-  const e = path.extname(String(name || '')).toLowerCase();
+  const e = ('.' + String(name || '').split('.').pop()).toLowerCase();
   return ({ '.png': '.png', '.jpg': '.jpg', '.jpeg': '.jpg', '.gif': '.gif', '.webp': '.webp' } as Record<string, string>)[e] || '';
 }
 async function simpanFotoRumah(file: any): Promise<{ rel: string } | { error: string }> {
@@ -22,11 +21,11 @@ async function simpanFotoRumah(file: any): Promise<{ rel: string } | { error: st
   if (!ext) return { error: 'Format foto rumah tidak valid (PNG/JPG/GIF/WebP).' };
   const buf = Buffer.from(await file.arrayBuffer());
   if (!buf.length || buf.length > 5 * 1024 * 1024) return { error: 'Ukuran foto rumah maks 5 MB.' };
-  const dir = path.join(process.cwd(), 'data', 'uploads');
-  fs.mkdirSync(dir, { recursive: true });
   const namaFile = 'rumah-' + Date.now() + '-' + crypto.randomUUID().slice(0, 8) + ext;
-  fs.writeFileSync(path.join(dir, namaFile), buf);
-  return { rel: '/assets/img/' + namaFile };
+  try {
+    const rel = await saveUpload('rumah/' + namaFile, buf, mime || undefined);
+    return { rel };
+  } catch { return { error: 'Gagal menyimpan foto rumah.' }; }
 }
 
 export async function POST(req: Request) {

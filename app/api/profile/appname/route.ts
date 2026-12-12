@@ -1,21 +1,17 @@
 // @ts-nocheck
 import { NextResponse } from 'next/server';
-import fs from 'node:fs';
-import path from 'node:path';
 import { initDb, getSetting, saveSetting } from '@/lib/server/db';
 import { requireRole, isNextResponse } from '@/lib/server/auth';
+import { saveUpload, deleteUpload } from '@/lib/server/storage';
 export const runtime = 'nodejs'; export const dynamic = 'force-dynamic';
 
 function extOf(mime: string) {
   return { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/svg+xml': '.svg' }[mime] || '';
 }
 const stripQ = (p: string) => String(p || '').split('?')[0];
-const UPLOAD_DIR = () => path.join(process.cwd(), 'data', 'uploads');
-const PUBLIC_DIR = () => path.join(process.cwd(), 'public', 'assets', 'img');
-function unlinkPub(rel: string) {
-  if (!rel) return;
-  const base = path.basename(stripQ(rel));
-  for (const d of [UPLOAD_DIR(), PUBLIC_DIR()]) { try { fs.unlinkSync(path.join(d, base)); } catch {} }
+async function unlinkPub(rel: string) {
+  // File lama di disk (/assets/img/<file>) dihapus lokal; file R2 dihapus dari bucket.
+  await deleteUpload(rel).catch(() => {});
 }
 
 export async function POST(req: Request) {
@@ -53,7 +49,7 @@ export async function POST(req: Request) {
 
   try {
     if (removeLogo) {
-      unlinkPub(await getSetting('app_logo', '') || '');
+      await unlinkPub(await getSetting('app_logo', '') || '');
       await saveSetting('app_logo', '');
       return NextResponse.json({ success: true, message: 'Logo dihapus dan nama aplikasi diperbarui.' });
     }
@@ -62,14 +58,11 @@ export async function POST(req: Request) {
       if (!ext) return NextResponse.json({ success: false, message: 'Format logo tidak valid (PNG/JPG/GIF/WebP/SVG).' }, { status: 400 });
       if (!buf.length || buf.length > 2 * 1024 * 1024) return NextResponse.json({ success: false, message: 'Ukuran logo maks 2 MB.' }, { status: 400 });
       const file = 'app-logo' + ext;
-      fs.mkdirSync(UPLOAD_DIR(), { recursive: true });
-      fs.writeFileSync(path.join(UPLOAD_DIR(), file), buf);
-      // salinan di public/ hanya untuk mode dev (prod serve via route dinamis)
-      try { fs.mkdirSync(PUBLIC_DIR(), { recursive: true }); fs.writeFileSync(path.join(PUBLIC_DIR(), file), buf); } catch {}
+      const logoUrl = await saveUpload('app/' + file, buf, mime || undefined);
       const old = await getSetting('app_logo', '') || '';
-      if (old && stripQ(old) !== '/assets/img/' + file) unlinkPub(old);
+      if (old && stripQ(old) !== stripQ(logoUrl)) await unlinkPub(old);
       // ?v= agar browser tidak menampilkan logo lama yang ter-cache di URL yang sama
-      await saveSetting('app_logo', '/assets/img/' + file + '?v=' + Date.now());
+      await saveSetting('app_logo', logoUrl + (logoUrl.includes('?') ? '&' : '?') + 'v=' + Date.now());
     }
   } catch (e: any) { return NextResponse.json({ success: false, message: 'Gagal simpan logo: ' + e.message }, { status: 500 }); }
   return NextResponse.json({ success: true, message: 'Nama aplikasi & logo diperbarui.' });
