@@ -1,12 +1,13 @@
 // @ts-nocheck
 import Link from 'next/link';
-import { initDb, q } from '@/lib/server/db';
+import { initDb, q, q1 } from '@/lib/server/db';
 import { Input } from '@/components/ui/input';
 import { rupiah } from '@/lib/server/helpers';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import CustomerActions from './CustomerActions';
+import Pagination from '@/components/shared/Pagination';
 export const metadata = { title: 'Pelanggan' };
 export const dynamic = 'force-dynamic';
 export default async function CustomersPage({ searchParams }: any) {
@@ -18,10 +19,13 @@ export default async function CustomersPage({ searchParams }: any) {
   if (status === 'aktif' || status === 'isolir') { where.push('c.status = ?'); params.push(status); }
   if (koneksi === 'online' || koneksi === 'offline') { where.push('c.status_koneksi = ?'); params.push(koneksi); }
   if (kata) { const like = '%' + kata.replace(/[%_\\]/g, '\\$&') + '%'; where.push("(c.nama_pelanggan LIKE ? ESCAPE '\\' OR c.pppoe_username LIKE ? ESCAPE '\\' OR c.whatsapp LIKE ? ESCAPE '\\' OR c.alamat LIKE ? ESCAPE '\\')"); params.push(like, like, like, like); }
-  let sql = `SELECT c.*, p.nama_paket as package_name, p.harga as package_price, r.lokasi_site as router_name FROM customers c LEFT JOIN packages p ON p.id=c.package_id LEFT JOIN routers r ON r.id=c.router_id`;
-  if (where.length) sql += ' WHERE ' + where.join(' AND ');
-  sql += ' ORDER BY c.id DESC';
-  const rows = await q(sql, ...params);
+  const whereSql = where.length ? ' WHERE ' + where.join(' AND ') : '';
+  const PER_PAGE = 25;
+  const total = Number((await q1(`SELECT COUNT(*) as c FROM customers c${whereSql}`, ...params))?.c ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
+  const page = Math.min(Math.max(1, parseInt(String(sp.page || '1'), 10) || 1), totalPages);
+  const offset = (page - 1) * PER_PAGE;
+  const rows = await q(`SELECT c.*, p.nama_paket as package_name, p.harga as package_price, r.lokasi_site as router_name FROM customers c LEFT JOIN packages p ON p.id=c.package_id LEFT JOIN routers r ON r.id=c.router_id${whereSql} ORDER BY c.id DESC LIMIT ? OFFSET ?`, ...params, PER_PAGE, offset);
   const routers = await q('SELECT * FROM routers ORDER BY lokasi_site ASC, id DESC');
   const packages = await q('SELECT * FROM packages ORDER BY nama_paket ASC');
   const filterLabel = [status ? `Status: ${status}` : '', koneksi ? `Koneksi: ${koneksi}` : '', kata ? `Cari: "${kata}"` : ''].filter(Boolean).join(' • ');
@@ -31,7 +35,7 @@ export default async function CustomersPage({ searchParams }: any) {
       <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pelanggan</p>
         <h1 className="text-2xl font-semibold">{title}</h1>
-        <p className="text-sm text-muted-foreground">{filterLabel || 'Semua pelanggan'} — {rows.length} data</p>
+        <p className="text-sm text-muted-foreground">{filterLabel || 'Semua pelanggan'} — {total} data</p>
         <form method="get" action="/customers" className="mt-4 flex max-w-md gap-2">
           {status ? <input type="hidden" name="status" value={status} /> : null}
           {koneksi ? <input type="hidden" name="koneksi" value={koneksi} /> : null}
@@ -59,6 +63,7 @@ export default async function CustomersPage({ searchParams }: any) {
               ))}</TableBody>
             </Table></div>
           )}
+          <Pagination basePath="/customers" params={{ ...(status ? { status } : {}), ...(koneksi ? { koneksi } : {}), ...(kata ? { q: kata } : {}) }} page={page} perPage={PER_PAGE} total={total} />
         </CardContent>
       </Card>
     </div>
