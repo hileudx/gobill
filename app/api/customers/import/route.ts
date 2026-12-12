@@ -9,14 +9,25 @@ export async function POST(req: Request) {
   const b = await req.json().catch(() => ({}));
   const csv = String(b.csv_data || '').trim();
   if (!csv) return NextResponse.json({ success:false, message:'Data CSV kosong.' }, { status:400 });
-  const lines = csv.split('\n').map((l:string)=>l.trim()).filter((l:string)=>l && !l.startsWith('nama,'));
+  const lines = csv.split(/\r?\n/).map((l:string)=>l.trim().replace(/^\uFEFF/, '')).filter((l:string)=>l && !/^nama,/i.test(l));
+  const splitCsv = (line: string) => {
+    const out: string[] = []; let cur = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q) { if (ch === '"') { if (line[i+1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === ',') { out.push(cur.trim()); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur.trim()); return out;
+  };
   const routerMap:any = {}; (await q('SELECT id, lokasi_site FROM routers') as any[]).forEach((r:any)=>{ routerMap[(r.lokasi_site||'').toLowerCase()]=r.id; });
   const packageMap:any = {}; (await q('SELECT id, nama_paket FROM packages') as any[]).forEach((p:any)=>{ packageMap[(p.nama_paket||'').toLowerCase()]=p.id; });
   let created=0, skipped=0; const errors:string[]=[];
   const cekPppoe = async (u: string) => q1('SELECT id FROM customers WHERE pppoe_username=?', u);
   const insCust = async (...a: any[]) => run(`INSERT INTO customers (nama_pelanggan, whatsapp, alamat, pppoe_username, router_id, package_id, status, status_koneksi) VALUES (?,?,?,?,?,?,?, 'offline')`, ...a);
   for (const line of lines) {
-    const cols = line.split(',').map((s:string)=>s.trim());
+    const cols = splitCsv(line);
     if (cols.length < 2) { errors.push('Baris lewati (kurang kolom): '+line.slice(0,60)); skipped++; continue; }
     const [nama, whatsapp, alamat, pppoe, routerName, paketName, status] = cols;
     if (!nama || !pppoe) { errors.push('Lewati: nama/pppoe kosong: '+line.slice(0,60)); skipped++; continue; }
