@@ -5,12 +5,13 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
-  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader,
+  Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarHeader,
   SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuBadge,
   SidebarProvider, SidebarSeparator, SidebarTrigger,
 } from '@/components/ui/sidebar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
 import ModeToggle from './ModeToggle';
 import { Gauge, UserPlus, UserCheck, UserX, EyeOff, Receipt, CircleCheck, TriangleAlert, Banknote, Network, Package, Users, MapPin, Settings, QrCode, FileText, ScrollText, Clock, LogOut, KeyRound, Leaf, ChevronDown } from 'lucide-react';
 
@@ -108,30 +109,6 @@ export default function AppShell({ user, appName, appLogo, children }: any) {
             </SidebarGroup>
           ))}
         </SidebarContent>
-        <SidebarFooter>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <SidebarMenuButton size="lg">
-                    <Avatar className="h-8 w-8 rounded-lg"><AvatarFallback className="rounded-lg">{initials}</AvatarFallback></Avatar>
-                    <span className="grid flex-1 text-left text-sm leading-tight">
-                      <span className="truncate font-semibold">{user?.name}</span>
-                      <span className="truncate text-xs text-muted-foreground">{String(user?.role || '').replace('_', ' ')}</span>
-                    </span>
-                    <ChevronDown className="ml-auto h-4 w-4" />
-                  </SidebarMenuButton>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-56" align="end" side="top">
-                  <DropdownMenuLabel>{user?.name}<div className="text-xs font-normal text-muted-foreground">@{user?.username}</div></DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem asChild><Link href="/profile"><KeyRound className="mr-2 h-4 w-4" />Ubah Profile</Link></DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => logout()}><LogOut className="mr-2 h-4 w-4" />Logout</DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarFooter>
       </Sidebar>
       <SidebarInset>
         <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur">
@@ -139,6 +116,24 @@ export default function AppShell({ user, appName, appLogo, children }: any) {
           <span className="text-sm font-medium md:hidden">{appName}</span>
           <span className="ml-auto hidden text-xs text-muted-foreground md:block">{new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</span>
           <ModeToggle />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="h-9 gap-2 px-2">
+                <Avatar className="h-8 w-8 rounded-lg"><AvatarFallback className="rounded-lg">{initials}</AvatarFallback></Avatar>
+                <span className="hidden text-left text-sm leading-tight lg:grid">
+                  <span className="max-w-32 truncate font-semibold">{user?.name}</span>
+                  <span className="truncate text-xs text-muted-foreground">{String(user?.role || '').replace('_', ' ')}</span>
+                </span>
+                <ChevronDown className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="w-56" align="end">
+              <DropdownMenuLabel>{user?.name}<div className="text-xs font-normal text-muted-foreground">@{user?.username}</div></DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild><Link href="/profile"><KeyRound className="mr-2 h-4 w-4" />Ubah Profile</Link></DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => logout()}><LogOut className="mr-2 h-4 w-4" />Logout</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </header>
         <main className="flex-1 p-4 md:p-6">{children}</main>
         <footer className="border-t px-4 py-3 text-xs text-muted-foreground md:px-6">© {new Date().getFullYear()} {appName}</footer>
