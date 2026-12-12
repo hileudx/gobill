@@ -25,7 +25,8 @@ export async function POST(req: Request) {
     const base = 'INV-'+periode.replace('-','')+'-'+c.id;
     let nomor = base, n = 1;
     while (await cekN(nomor)) { n++; nomor = base+'-'+n; if (n>1000) break; }
-    await ins(nomor, c.id, periode, Number(c.harga||0), batas);
+    const res:any = await ins(nomor, c.id, periode, Number(c.harga||0), batas);
+    if (!res || !res.changes) { waNo++; continue; } // bentrok nomor (admin lain menang) — jangan dihitung dibuat, jangan antre WA
     created++;
     if (waFlag) {
       const target = waNormalizePhone(c.whatsapp||'');

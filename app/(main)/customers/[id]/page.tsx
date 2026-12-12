@@ -31,7 +31,7 @@ export default async function CustomerDetailPage({ params }: any) {
   const c = await q1(`SELECT c.*, p.nama_paket as package_name, p.harga as package_price, p.profile_mikrotik as package_profile, r.lokasi_site as router_name, r.ip_address as router_ip FROM customers c LEFT JOIN packages p ON p.id=c.package_id LEFT JOIN routers r ON r.id=c.router_id WHERE c.id=?`, cid);
   if (!c) notFound();
   const [invoices, routers, packages] = await Promise.all([
-    q(`SELECT i.*, py.tanggal_bayar, u.name AS admin_name FROM invoices i LEFT JOIN payments py ON py.invoice_id=i.id LEFT JOIN users u ON u.id=py.diproses_oleh WHERE i.customer_id=? ORDER BY i.batas_bayar DESC, i.id DESC`, cid),
+    q(`SELECT i.*, py.tanggal_bayar, u.name AS admin_name FROM invoices i LEFT JOIN payments py ON py.id=(SELECT MAX(p2.id) FROM payments p2 WHERE p2.invoice_id=i.id) LEFT JOIN users u ON u.id=py.diproses_oleh WHERE i.customer_id=? ORDER BY i.batas_bayar DESC, i.id DESC`, cid),
     q('SELECT * FROM routers ORDER BY lokasi_site ASC, id DESC'),
     q('SELECT * FROM packages ORDER BY nama_paket ASC'),
   ]);

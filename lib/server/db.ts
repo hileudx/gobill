@@ -125,6 +125,32 @@ export async function run(sql: string, ...params: any[]) {
   return getSqlite().prepare(sql).run(...params);
 }
 
+// Jalankan beberapa write dalam SATU transaksi (PG: client khusus; SQLite: blok BEGIN/COMMIT sinkron).
+// sqls: array [sql, ...params]. Gagal di tengah -> rollback semua (tidak ada status setengah jadi).
+export async function tx(sqls: any[][]) {
+  if (USE_SUPABASE) {
+    const client = await getPool().connect();
+    try {
+      await client.query('BEGIN');
+      for (const [sql, ...params] of sqls) {
+        const { text, values } = numbered(toPg(sql), params);
+        await client.query(text, values);
+      }
+      await client.query('COMMIT');
+    } catch (e) {
+      try { await client.query('ROLLBACK'); } catch {}
+      throw e;
+    } finally { client.release(); }
+    return;
+  }
+  const d = getSqlite();
+  d.exec('BEGIN');
+  try {
+    for (const [sql, ...params] of sqls) d.prepare(sql).run(...params);
+    d.exec('COMMIT');
+  } catch (e) { try { d.exec('ROLLBACK'); } catch {} throw e; }
+}
+
 export async function getSetting(key: string, def: any = null) {
   const row = await q1('SELECT nilai FROM settings WHERE kunci = ?', key);
   return row ? row.nilai : def;

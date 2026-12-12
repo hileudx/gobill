@@ -14,6 +14,8 @@ let starting = false;
 let currentQR = null;
 let currentQRDataUrl = null;
 let lastStatus = { connected: false, state: 'idle', message: 'Belum terhubung.', user: null, updatedAt: null };
+let reconnectAttempts = 0;
+let reconnectTimer = null;
 
 function setStatus(patch) {
   lastStatus = { ...lastStatus, ...patch, updatedAt: new Date().toISOString() };
@@ -25,6 +27,8 @@ async function loadBaileys() {
 }
 
 export async function startBaileys() {
+  reconnectAttempts = 0;
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
   if (starting) return { ok: true, message: 'Sedang memulai koneksi...' };
   if (sock && lastStatus.connected) return { ok: true, message: 'Sudah terhubung.' };
   starting = true;
@@ -68,6 +72,7 @@ export async function startBaileys() {
         setStatus({ connected: false, state: 'qr', message: 'Scan QR dengan WhatsApp.' });
       }
       if (connection === 'open') {
+        reconnectAttempts = 0;
         currentQR = null;
         currentQRDataUrl = null;
         const user = sock?.user || null;
@@ -86,9 +91,15 @@ export async function startBaileys() {
           setStatus({ connected: false, state: 'logged_out', message: 'Logout dari WhatsApp. Silakan scan QR ulang.', user: null });
           try { fs.rmSync(authDir, { recursive: true, force: true }); fs.mkdirSync(authDir, { recursive: true }); } catch {}
         } else {
-          setStatus({ connected: false, state: 'disconnected', message: 'Koneksi terputus (' + reason + ').', user: null });
-          // auto-reconnect after short delay
-          setTimeout(() => { startBaileys().catch(() => {}); }, 3000);
+          // Backoff eksponensial (3d -> 180d, maks 10x): reconnect agresif tiap 3 detik bisa membuat nomor dibatasi WhatsApp.
+          reconnectAttempts++;
+          if (reconnectAttempts > 10) {
+            setStatus({ connected: false, state: 'disconnected', message: 'Koneksi terputus (' + reason + '). Gagal menyambung ulang 10x — klik "Hubungkan" manual.', user: null });
+          } else {
+            const delayMs = Math.min(3000 * Math.pow(2, reconnectAttempts - 1), 180000);
+            setStatus({ connected: false, state: 'disconnected', message: 'Koneksi terputus (' + reason + '). Menyambung ulang dalam ' + Math.round(delayMs/1000) + ' dtk (percobaan ' + reconnectAttempts + '/10).', user: null });
+            reconnectTimer = setTimeout(() => { reconnectTimer = null; startBaileys().catch(() => {}); }, delayMs);
+          }
         }
       }
     });

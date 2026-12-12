@@ -302,10 +302,23 @@ export async function syncCustomerConnectionsInternal() {
       const active = await api.comm('/ppp/active/print');
       const byName = new Map();
       for (const row of active) if (row && row.name && row.address) byName.set(row.name, row.address);
+      // Satu UPDATE per kelompok (bukan per pelanggan): online via CASE, sisanya offline. Router gagal di atas sudah 'continue', jadi offline di sini benar-benar dari router yang terjangkau.
+      const onlineIds = [], offlineIds = [], ipVals = [], seenVals = [];
       for (const c of customers) {
         const ip = byName.get(c.pppoe_username);
-        if (ip) { await run("UPDATE customers SET status_koneksi='online', ip=?, last_seen=? WHERE id=?", ip, nowStr, c.id); online++; }
-        else { await run("UPDATE customers SET status_koneksi='offline' WHERE id=?", c.id); offline++; }
+        if (ip) { onlineIds.push(c.id); ipVals.push(ip); seenVals.push(nowStr); online++; }
+        else { offlineIds.push(c.id); offline++; }
+      }
+      if (onlineIds.length) {
+        const ph = onlineIds.map(() => '?').join(',');
+        const caseIp = onlineIds.map((_, i) => `WHEN ? THEN ?`).join(' ');
+        const caseSeen = onlineIds.map(() => `WHEN ? THEN ?`).join(' ');
+        await run(`UPDATE customers SET status_koneksi='online', ip=CASE id ${caseIp} END, last_seen=CASE id ${caseSeen} END WHERE id IN (${ph})`,
+          ...onlineIds.flatMap((id, i) => [id, ipVals[i]]), ...onlineIds.flatMap((id, i) => [id, seenVals[i]]), ...onlineIds);
+      }
+      if (offlineIds.length) {
+        const ph = offlineIds.map(() => '?').join(',');
+        await run(`UPDATE customers SET status_koneksi='offline' WHERE id IN (${ph})`, ...offlineIds);
       }
     } catch { failedRouters++; }
     api.disconnect();
@@ -325,33 +338,35 @@ export async function autoIsolirInternal() {
     byRouter.get(r.router_id).push(r);
   }
   for (const [routerId, list] of byRouter) {
-    // DB selalu diisolir lebih dulu (walau router gagal, status tetap isolir)
-    for (const c of list) { await run("UPDATE customers SET status='isolir' WHERE id=?", c.customer_id); isolated++; }
+    // DB ditandai 'isolir' HANYA untuk pelanggan yang secret-nya berhasil dimatikan di router.
+    // Yang gagal (router down/ditolak) statusnya tetap 'aktif' -> masuk lagi ke run cron berikutnya (retry alami),
+    // alih-alih hilang permanen dari antrean padahal di router masih bisa internet.
     const router = routerId ? decryptRouter(await q1('SELECT * FROM routers WHERE id=?', routerId)) : null;
     if (!router) { noRouter += list.length; continue; }
     const api = new RouterOSClient({ host: router.ip_address, port: router.api_port || 8728, user: router.api_username, password: router.api_password, timeout: 8000 });
     let ok = false;
     try { ok = await api.connect(); } catch {}
     if (!ok) { secretFail += list.length; api.disconnect(); continue; }
-    try {
-      for (const c of list) {
+    for (const c of list) {
+      try {
+        const resp = await api.comm('/ppp/secret/set', { numbers: c.pppoe_username, disabled: 'yes' });
+        const bad = resp.find(r => r && (r['!trap'] || r['!fatal']));
+        if (bad) throw new Error(bad.message || 'ditolak router');
         try {
-          const resp = await api.comm('/ppp/secret/set', { numbers: c.pppoe_username, disabled: 'yes' });
-          const bad = resp.find(r => r && (r['!trap'] || r['!fatal']));
-          if (bad) throw new Error(bad.message || 'ditolak router');
           const act = await api.comm('/ppp/active/print', { '?name': c.pppoe_username });
           for (const a of act) {
             if (a && a.name === c.pppoe_username && a['.id']) {
               try { await api.comm('/ppp/active/remove', { numbers: a['.id'] }); } catch {}
             }
           }
-          secretOk++;
-        } catch { secretFail++; }
-      }
-    } catch { secretFail += list.length; }
+        } catch {}
+        await run("UPDATE customers SET status='isolir' WHERE id=?", c.customer_id);
+        secretOk++; isolated++;
+      } catch { secretFail++; }
+    }
     api.disconnect();
   }
-  return { success: true, message: `Auto isolir: ${isolated} pelanggan diisolir (${secretOk} secret dimatikan di router, ${noRouter} tanpa router, ${secretFail} gagal di router).`, isolated };
+  return { success: true, message: `Auto isolir: ${isolated} pelanggan diisolir (${secretOk} secret dimatikan di router, ${noRouter} tanpa router, ${secretFail} gagal di router - dicoba lagi run berikutnya).`, isolated };
 }
 
 // ---------- CRON / SCHEDULER (Node built-in timer) ----------

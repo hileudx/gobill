@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { NextResponse } from 'next/server';
-import { initDb, q1, run, getSetting } from '@/lib/server/db';
+import { initDb, q1, tx, getSetting } from '@/lib/server/db';
 import { rupiah, waNormalizePhone, waRender, waDefaultTpl, nowLocal } from '@/lib/server/helpers';
 import { RouterOSClient } from '@/lib/server/routeros';
 import { waSend } from '@/lib/server/services';
@@ -17,9 +17,11 @@ export async function POST(req: Request) {
   if (!inv) return NextResponse.json({ success:false, message:'Tagihan tidak ditemukan' }, { status:404 });
   if (['paid','lunas'].includes(inv.status)) return NextResponse.json({ success:false, message:'Tagihan sudah lunas' });
   try {
-    await run("UPDATE invoices SET status='paid', tanggal_lunas=datetime('now','localtime') WHERE id=?", id);
-    await run(`INSERT INTO payments (invoice_id, nominal_bayar, tanggal_bayar, diproses_oleh, keterangan) VALUES (?,?,datetime('now','localtime'),?,?)`, id, inv.total_tagihan, me.id, 'Pelunasan via admin');
-    await run("UPDATE customers SET status='aktif' WHERE id=?", inv.customer_id);
+    await tx([
+      ["UPDATE invoices SET status='paid', tanggal_lunas=datetime('now','localtime') WHERE id=?", id],
+      [`INSERT INTO payments (invoice_id, nominal_bayar, tanggal_bayar, diproses_oleh, keterangan) VALUES (?,?,datetime('now','localtime'),?,?)`, id, inv.total_tagihan, me.id, 'Pelunasan via admin'],
+      ["UPDATE customers SET status='aktif' WHERE id=?", inv.customer_id],
+    ]);
   } catch (e:any) {
     return NextResponse.json({ success:false, message:'Gagal update DB: '+e.message }, { status:500 });
   }
@@ -31,7 +33,9 @@ export async function POST(req: Request) {
       const ok = await api.connect();
       if (ok) {
         try {
-          await api.comm('/ppp/secret/set', { numbers: inv.pppoe_username, profile: inv.profile_mikrotik||'default', disabled: 'no' });
+          const resp:any[] = await api.comm('/ppp/secret/set', { numbers: inv.pppoe_username, profile: inv.profile_mikrotik||'default', disabled: 'no' });
+          const bad = (resp||[]).find((r:any) => r && (r['!trap'] || r['!fatal']));
+          if (bad) throw new Error(bad.message || 'ditolak router (!trap)');
           mikrotikMsg = `Pelanggan ${inv.pppoe_username} diaktifkan (profile: ${inv.profile_mikrotik||'default'}).`;
         } catch (e:any) { mikrotikMsg = 'Gagal perintah ke MikroTik ('+e.message+'). Aktifkan manual.'; }
         api.disconnect();
