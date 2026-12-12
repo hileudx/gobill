@@ -61,9 +61,7 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
 
   if (!editing) {
     return (
-      <div className="flex items-center justify-end gap-4">
-        <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => setEditing(true)}><Pencil className="mr-1.5 h-3.5 w-3.5" />Edit</Button>
-      </div>
+      <div className="flex items-center"><Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => setEditing(true)}><Pencil className="mr-1.5 h-3.5 w-3.5" />Edit</Button></div>
     );
   }
 
