@@ -22,15 +22,15 @@ export async function POST(req: Request) {
     const { RouterOSClient } = await import('@/lib/server/routeros');
     let router, username, targetIp;
     if (customerId > 0) {
-      const c = qq1('SELECT * FROM customers WHERE id=?', customerId);
+      const c = await qq1('SELECT * FROM customers WHERE id=?', customerId);
       if (!c) return NextResponse.json({ success:false, message:'Pelanggan tidak ditemukan.' });
       if (!c.router_id) return NextResponse.json({ success:false, message:'Router pelanggan belum diset.' });
       if (!c.ip) return NextResponse.json({ success:false, message:'IP pelanggan belum tersinkron (pelanggan offline?). Jalankan sinkronisasi dulu.' });
-      router = decryptRouter(qq1('SELECT * FROM routers WHERE id=?', c.router_id));
+      router = decryptRouter(await qq1('SELECT * FROM routers WHERE id=?', c.router_id));
       if (!router) return NextResponse.json({ success:false, message:'Router tidak ditemukan.' });
       username = c.pppoe_username; targetIp = c.ip;
     } else if (usernameIn && routerIdIn > 0) {
-      router = decryptRouter(qq1('SELECT * FROM routers WHERE id=?', routerIdIn));
+      router = decryptRouter(await qq1('SELECT * FROM routers WHERE id=?', routerIdIn));
       if (!router) return NextResponse.json({ success:false, message:'Router tidak ditemukan.' });
       const api = new RouterOSClient({ host: router.ip_address, port: router.api_port||8728, user: router.api_username, password: router.api_password, timeout: 8000 });
       const ok = await api.connect().catch(() => false);
