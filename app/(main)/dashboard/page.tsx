@@ -23,7 +23,7 @@ export default async function DashboardPage() {
     <div className="space-y-6">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Overview</p>
-        <h1 className="text-2xl font-semibold">Dashboard</h1>
+        <h1 className="text-xl font-semibold sm:text-2xl">Dashboard</h1>
         <p className="text-sm text-muted-foreground">Ringkasan pelanggan dan koneksi.</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -33,10 +33,10 @@ export default async function DashboardPage() {
             <Link key={c.label} href={c.href} className="group block">
               <Card className="relative overflow-hidden transition duration-200 hover:-translate-y-0.5 hover:shadow-lg">
                 <div className={'absolute inset-x-0 top-0 h-1 ' + c.bar} />
-                <CardContent className="flex items-start justify-between gap-3 p-5 pt-6">
+                <CardContent className="flex items-start justify-between gap-3 p-4 pt-5 sm:p-5 sm:pt-6">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-muted-foreground">{c.label}</p>
-                    <div className="mt-1 text-3xl font-bold tracking-tight">{c.value}</div>
+                    <div className="text-2xl font-bold tracking-tight break-words sm:text-3xl">{c.value}</div>
                     <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
                       <span className="truncate">{c.hint}</span>
                       <ArrowRight className="h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />

@@ -34,14 +34,14 @@ export default async function CustomersPage({ searchParams }: any) {
     <div className="space-y-6">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pelanggan</p>
-        <h1 className="text-2xl font-semibold">{title}</h1>
+        <h1 className="text-xl font-semibold sm:text-2xl">{title}</h1>
         <p className="text-sm text-muted-foreground">{filterLabel || 'Semua pelanggan'} — {total} data</p>
-        <form method="get" action="/customers" className="mt-4 flex max-w-md gap-2">
+        <form method="get" action="/customers" className="mt-4 flex w-full max-w-md flex-wrap gap-2">
           {status ? <input type="hidden" name="status" value={status} /> : null}
           {koneksi ? <input type="hidden" name="koneksi" value={koneksi} /> : null}
-          <Input type="search" name="q" defaultValue={kata} placeholder="Cari nama, username PPPoE, WA, alamat…" aria-label="Cari pelanggan" />
-          <button type="submit" className="inline-flex items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground">Cari</button>
-          {kata ? <Link href={status || koneksi ? `/customers?${new URLSearchParams({ ...(status ? { status } : {}), ...(koneksi ? { koneksi } : {}) }).toString()}` : '/customers'} className="inline-flex items-center rounded-md border px-3 text-sm">Hapus</Link> : null}
+          <Input type="search" name="q" defaultValue={kata} placeholder="Cari nama, username PPPoE, WA, alamat…" aria-label="Cari pelanggan" className="min-w-0 flex-1" />
+          <button type="submit" className="inline-flex min-h-11 shrink-0 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground sm:min-h-0">Cari</button>
+          {kata ? <Link href={status || koneksi ? `/customers?${new URLSearchParams({ ...(status ? { status } : {}), ...(koneksi ? { koneksi } : {}) }).toString()}` : '/customers'} className="inline-flex min-h-11 shrink-0 items-center rounded-md border px-3 text-sm sm:min-h-0">Hapus</Link> : null}
         </form>
       </div>
       <Card>

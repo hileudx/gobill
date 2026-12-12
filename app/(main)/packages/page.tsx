@@ -15,7 +15,7 @@ export const metadata={title:'Paket'}; export const dynamic='force-dynamic';
 export default async function Page(){ await initDb(); const u=await getCurrentUser(); if(!u) redirect('/login'); if(u.role!=='super_admin') redirect('/dashboard');
  const rows=await q('SELECT * FROM packages ORDER BY harga ASC');
  let mt={profiles:[],source:'',error:null}; try{ mt=await getMikrotikPppProfiles(); }catch(e:any){ mt.error=e.message; }
- return (<div className="space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pengaturan</p><h1 className="text-2xl font-semibold">Paket Internet</h1><p className="text-sm text-muted-foreground">Profil PPP di MikroTik disinkronkan sebagai pilihan paket.</p></div>
+ return (<div className="space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pengaturan</p><h1 className="text-xl font-semibold sm:text-2xl">Paket Internet</h1><p className="text-sm text-muted-foreground">Profil PPP di MikroTik disinkronkan sebagai pilihan paket.</p></div>
  {mt.error?<Alert variant="destructive"><AlertTitle>Profil MikroTik belum terbaca</AlertTitle><AlertDescription>{String(mt.error)}</AlertDescription></Alert>:null}
  {mt.profiles?.length?<Alert><AlertTitle>Profil ditemukan: {mt.profiles.length}</AlertTitle><AlertDescription>Sumber: {mt.source||'-'}</AlertDescription></Alert>:null}
  <PackageForm profiles={mt.profiles||[]}/>

@@ -22,7 +22,7 @@ export default async function Page({searchParams}:any){ await initDb(); const u=
  const waOn=String(await getSetting('wa_enabled','0'))==='1';
  const waPending=Number((await q1("SELECT COUNT(*) as c FROM wa_queue WHERE status='pending'"))?.c ?? 0);
  const d=new Date(); d.setDate(d.getDate()+hari); const hariTanggal=d.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
- return (<div className="space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">WhatsApp</p><h1 className="text-2xl font-semibold">Reminder WA</h1><p className="text-sm text-muted-foreground">Jatuh tempo {hariTanggal} (H-{hari}) — {rows.length} tagihan{periode?`, periode ${periode}`:''}.</p></div>
+ return (<div className="space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">WhatsApp</p><h1 className="text-xl font-semibold sm:text-2xl">Reminder WA</h1><p className="text-sm text-muted-foreground">Jatuh tempo {hariTanggal} (H-{hari}) — {rows.length} tagihan{periode?`, periode ${periode}`:''}.</p></div>
  {!waOn?<Alert variant="destructive"><AlertTitle>Gateway WhatsApp nonaktif</AlertTitle><AlertDescription>Pesan tetap masuk antrean dan terkirim setelah WA diaktifkan.</AlertDescription></Alert>:null}
  <ReminderForm hari={hari} periode={periode} periodes={periodes} waOn={waOn}/>
  <Card><CardHeader><CardTitle>Tagihan Jatuh Tempo</CardTitle><CardDescription>{reminderPending} sudah antre reminder • {waPending} antrean WA pending total</CardDescription></CardHeader><CardContent>

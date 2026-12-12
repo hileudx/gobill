@@ -9,7 +9,7 @@ export default async function RegisterPage(){
   const routers = await q('SELECT * FROM routers ORDER BY lokasi_site ASC');
   return (
     <div className="space-y-6">
-      <div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pelanggan</p><h1 className="text-2xl font-semibold">Register Pelanggan</h1><p className="text-sm text-muted-foreground">Tambah pelanggan baru — username PPPoE kosong = dibuat otomatis.</p></div>
+      <div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pelanggan</p><h1 className="text-xl font-semibold sm:text-2xl">Register Pelanggan</h1><p className="text-sm text-muted-foreground">Tambah pelanggan baru — username PPPoE kosong = dibuat otomatis.</p></div>
       <RegisterForm packages={packages} routers={routers} />
     </div>
   );

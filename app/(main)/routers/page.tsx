@@ -11,7 +11,7 @@ import RouterActions from './RouterActions';
 export const metadata={title:'Router'}; export const dynamic='force-dynamic';
 export default async function Page(){ await initDb(); const u=await getCurrentUser(); if(!u) redirect('/login'); if(u.role!=='super_admin') redirect('/dashboard');
  const rows=await q('SELECT id,lokasi_site,ip_address,api_username,api_port,remote_port,status,last_check FROM routers ORDER BY id DESC');
- return (<div className="space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pengaturan</p><h1 className="text-2xl font-semibold">Router MikroTik</h1><p className="text-sm text-muted-foreground">Kelola koneksi MikroTik (API RouterOS) & port remote pelanggan.</p></div>
+ return (<div className="space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pengaturan</p><h1 className="text-xl font-semibold sm:text-2xl">Router MikroTik</h1><p className="text-sm text-muted-foreground">Kelola koneksi MikroTik (API RouterOS) & port remote pelanggan.</p></div>
  <RouterForm/>
  <Card><CardHeader><CardTitle>Daftar Router</CardTitle><CardDescription>{rows.length} router</CardDescription></CardHeader><CardContent>
  {rows.length===0?<p className="text-sm text-muted-foreground">Belum ada router.</p>:<div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Lokasi</TableHead><TableHead>IP / Port API</TableHead><TableHead>Username</TableHead><TableHead>Port Remote</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Aksi</TableHead></TableRow></TableHeader><TableBody>

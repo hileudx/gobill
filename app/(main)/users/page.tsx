@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 export const metadata={title:'Pengguna'}; export const dynamic='force-dynamic';
 export default async function Page(){ await initDb(); const u=await getCurrentUser(); if(!u) redirect('/login'); if(u.role!=='super_admin') redirect('/dashboard');
  const rows=await q('SELECT id,username,name,role FROM users ORDER BY id ASC');
- return (<div className="space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pengaturan</p><h1 className="text-2xl font-semibold">Pengguna</h1><p className="text-sm text-muted-foreground">Kelola akun admin & teknisi.</p></div>
+ return (<div className="space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pengaturan</p><h1 className="text-xl font-semibold sm:text-2xl">Pengguna</h1><p className="text-sm text-muted-foreground">Kelola akun admin & teknisi.</p></div>
  <UserForm meId={u.id}/>
  <Card><CardHeader><CardTitle>Daftar Pengguna</CardTitle><CardDescription>{rows.length} pengguna</CardDescription></CardHeader><CardContent>
  <div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Nama</TableHead><TableHead>Username</TableHead><TableHead>Role</TableHead><TableHead className="text-right">Aksi</TableHead></TableRow></TableHeader><TableBody>

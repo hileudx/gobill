@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarHeader,
   SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuBadge,
-  SidebarProvider, SidebarSeparator, SidebarTrigger,
+  SidebarProvider, SidebarSeparator, SidebarTrigger, useSidebar,
 } from '@/components/ui/sidebar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -55,6 +55,14 @@ function buildGroups(user: any) {
   return groups;
 }
 
+function CloseMobileOnNav() {
+  // shadcn Sidebar di mobile otomatis drawer (Sheet) — tutup drawer setiap pindah halaman.
+  const pathname = usePathname();
+  const { setOpenMobile } = useSidebar();
+  React.useEffect(() => { setOpenMobile(false); }, [pathname, setOpenMobile]);
+  return null;
+}
+
 export default function AppShell({ user, appName, appLogo, children }: any) {
   const pathname = usePathname() || '/';
   const router = useRouter();
@@ -69,6 +77,7 @@ export default function AppShell({ user, appName, appLogo, children }: any) {
   const initials = (user?.name || user?.username || '?').split(' ').map((s: string) => s[0]).slice(0, 2).join('').toUpperCase();
   return (
     <SidebarProvider>
+      <CloseMobileOnNav />
       <Sidebar collapsible="icon">
         <SidebarHeader>
           <SidebarMenu>
@@ -111,14 +120,14 @@ export default function AppShell({ user, appName, appLogo, children }: any) {
         </SidebarContent>
       </Sidebar>
       <SidebarInset>
-        <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur">
-          <SidebarTrigger />
+        <header className="sticky top-0 z-40 flex h-14 min-w-0 items-center gap-1 border-b bg-background/95 px-3 backdrop-blur sm:gap-2 sm:px-4">
+          <SidebarTrigger aria-label="Buka/tutup menu" className="-ml-1 shrink-0" />
           <span className="text-sm font-medium md:hidden">{appName}</span>
-          <span className="ml-auto hidden text-xs text-muted-foreground md:block">{new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</span>
+          <span className="ml-auto hidden min-w-0 truncate text-xs text-muted-foreground md:block">{new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</span>
           <ModeToggle />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="h-9 gap-2 px-2">
+              <Button variant="ghost" size="sm" className="h-11 shrink-0 gap-2 px-2 sm:h-9" aria-label="Menu pengguna">
                 <Avatar className="h-8 w-8 rounded-lg"><AvatarFallback className="rounded-lg">{initials}</AvatarFallback></Avatar>
                 <span className="hidden text-left text-sm leading-tight lg:grid">
                   <span className="max-w-32 truncate font-semibold">{user?.name}</span>
@@ -135,7 +144,7 @@ export default function AppShell({ user, appName, appLogo, children }: any) {
             </DropdownMenuContent>
           </DropdownMenu>
         </header>
-        <main className="flex-1 p-4 md:p-6">{children}</main>
+        <main className="min-w-0 flex-1 p-3 sm:p-4 md:p-6">{children}</main>
         <footer className="border-t px-4 py-3 text-xs text-muted-foreground md:px-6">© {new Date().getFullYear()} {appName}</footer>
       </SidebarInset>
     </SidebarProvider>

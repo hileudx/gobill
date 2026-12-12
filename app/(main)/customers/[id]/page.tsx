@@ -42,7 +42,7 @@ export default async function CustomerDetailPage({ params }: any) {
     <div className="space-y-6">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pelanggan</p>
-        <h1 className="text-2xl font-semibold">{c.nama_pelanggan}</h1>
+        <h1 className="text-xl font-semibold sm:text-2xl">{c.nama_pelanggan}</h1>
         <p className="text-sm text-muted-foreground">{c.pppoe_username || '-'} — {c.status === 'isolir' ? 'Isolir' : 'Aktif'}</p>
       </div>
 
@@ -78,7 +78,7 @@ export default async function CustomerDetailPage({ params }: any) {
           </CardContent>
         </Card>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
           <CustomerEditForm row={c} routers={routers} packages={packages} />
           <CustomerDeleteButton row={c} />
         </div>
@@ -87,7 +87,7 @@ export default async function CustomerDetailPage({ params }: any) {
       <Card>
         <CardHeader><CardTitle>Riwayat Tagihan</CardTitle><CardDescription>Total tagihan {rupiah(totalTagihan)} • Lunas {rupiah(totalLunas)} • {invoices.length} tagihan</CardDescription></CardHeader>
         <CardContent>
-          {invoices.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada tagihan untuk pelanggan ini.</p> : (
+          {invoices.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada tagihan untuk pelanggan ini.</p> : (<><p className="mb-2 text-xs text-muted-foreground md:hidden">Geser tabel ke samping untuk kolom lain.</p>
             <div className="overflow-x-auto"><Table>
               <TableHeader><TableRow><TableHead>Nomor / Periode</TableHead><TableHead>Jatuh Tempo</TableHead><TableHead>Nominal</TableHead><TableHead>Status</TableHead><TableHead>Lunas</TableHead><TableHead>Oleh</TableHead></TableRow></TableHeader>
               <TableBody>{invoices.map((i: any) => { const paid = ['paid','lunas'].includes(i.status); return (
@@ -100,8 +100,7 @@ export default async function CustomerDetailPage({ params }: any) {
                   <TableCell>{i.admin_name || '-'}</TableCell>
                 </TableRow>); })}
               </TableBody>
-            </Table></div>
-          )}
+            </Table></div></>)}
         </CardContent>
       </Card>
     </div>

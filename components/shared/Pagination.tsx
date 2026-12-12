@@ -1,7 +1,7 @@
 // @ts-nocheck
 import Link from 'next/link';
 
-const BTN = "inline-flex items-center justify-center whitespace-nowrap rounded-md border px-3 h-9 sm:h-8 text-sm font-medium bg-background hover:bg-accent disabled:pointer-events-none disabled:opacity-50";
+const BTN = "inline-flex min-h-11 min-w-11 items-center justify-center whitespace-nowrap rounded-md border px-3 text-sm font-medium bg-background hover:bg-accent disabled:pointer-events-none disabled:opacity-50 sm:h-8 sm:min-h-0 sm:min-w-0";
 const BTN_ACTIVE = "bg-primary text-primary-foreground hover:bg-primary/90 border-primary";
 const DISABLED = BTN + " opacity-50 pointer-events-none";
 
