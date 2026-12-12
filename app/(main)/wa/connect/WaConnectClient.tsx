@@ -6,7 +6,7 @@ async function call(action:string){ const r=await fetch('/api/gowa_qr?action='+e
 export default function WaConnectClient({mode,initial}:any){
  const [status,setStatus]=React.useState(initial||null); const [qr,setQr]=React.useState<string|null>(null); const [busy,setBusy]=React.useState(false); const [msg,setMsg]=React.useState('');
  async function refresh(){ try{ const {data}=await call('status'); if(data.status) setStatus({...data.status,ok:data.status.connected,message:data.status.message}); if(data.qr_image_url) setQr(data.qr_image_url); if(data.success===false&&data.message) setMsg(data.message); }catch{} }
- React.useEffect(()=>{ refresh(); const t=setInterval(refresh,5000); return ()=>clearInterval(t); },[]);
+ React.useEffect(()=>{ refresh(); const t=setInterval(()=>{ if(!document.hidden) refresh(); },5000); return ()=>clearInterval(t); },[]);
  async function act(action:string){ setBusy(true); try{ const {status:s,data}=await call(action); if(data.message) setMsg(data.message); if(data.qr_image_url) setQr(data.qr_image_url); if(data.status) setStatus(data.status); if(s>=400||data.success===false){ toast.error(data.message||'Gagal'); } else if(data.message){ toast.success(data.message); } if(action==='logout'||action==='stop'){ setQr(null); } }catch{ toast.error('Gagal menghubungi server'); } finally{ setBusy(false); refresh(); } }
  const connected=status?.ok||status?.connected;
  return (<div className="space-y-4">

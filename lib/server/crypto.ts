@@ -2,7 +2,9 @@
 import 'server-only';
 import crypto from 'node:crypto';
 
-const ENCRYPTION_KEY = crypto.createHash('sha256').update(process.env.SESSION_SECRET || 'gobill-forest-emerald-secret').digest();
+const _secret = process.env.SESSION_SECRET || '';
+if (!_secret) console.error('[SECURITY] SESSION_SECRET belum diset — enkripsi password router memakai secret kosong!');
+const ENCRYPTION_KEY = crypto.createHash('sha256').update(_secret).digest();
 // Secret lama (default legacy) agar password router terenkripsi lama tetap bisa dibaca setelah SESSION_SECRET diganti.
 const LEGACY_KEY = crypto.createHash('sha256').update('gobill-forest-emerald-secret').digest();
 
@@ -29,6 +31,7 @@ export function decryptRouter<T extends Record<string, any>>(router: T | null | 
         return { ...(router as any), api_password: dec };
       } catch {}
     }
+    console.error('[crypto] Dekripsi api_password router gagal (kunci tidak cocok?) — router ' + ((router as any).id ?? '?'));
     return router as any;
   }
   return router as any;

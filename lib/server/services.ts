@@ -236,6 +236,7 @@ export async function processWaQueueInternal(opts = {}) {
   if (!force && (hhmm < mulai || hhmm > selesai)) return { success:false, message:`Di luar jam kirim (${mulai}-${selesai}).`, sent:0, failed:0, skipped:true };
 
   const max = Math.max(1, Number(await getSetting('wa_max_per_run','20')));
+  const cfg = { delay: Math.max(0, Number(await getSetting('wa_delay_detik','15'))), jitter: Math.max(0, Number(await getSetting('wa_jitter_detik','10'))) };
   const items = await q("SELECT * FROM wa_queue WHERE status='pending' AND (scheduled_at IS NULL OR datetime(scheduled_at) <= datetime('now','localtime')) ORDER BY id ASC LIMIT ?", max);
   let sent = 0, failed = 0;
   for (const it of items) {
@@ -247,8 +248,8 @@ export async function processWaQueueInternal(opts = {}) {
       else { await run("UPDATE wa_queue SET attempts=?, scheduled_at=datetime('now','localtime','+15 minutes'), respon=? WHERE id=?", att, String(r.message).slice(0,500), it.id); }
     }
     // small delay between messages
-    const delay = Math.max(0, Number(await getSetting('wa_delay_detik','15')));
-    const jitter = Math.max(0, Number(await getSetting('wa_jitter_detik','10')));
+    const delay = cfg.delay;
+    const jitter = cfg.jitter;
     const waitMs = (delay + Math.floor(Math.random() * (jitter + 1))) * 1000;
     if (waitMs > 0) await new Promise(rp => setTimeout(rp, Math.min(waitMs, 120000)));
   }

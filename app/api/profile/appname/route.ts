@@ -3,10 +3,11 @@ import { NextResponse } from 'next/server';
 import { initDb, getSetting, saveSetting } from '@/lib/server/db';
 import { requireRole, isNextResponse } from '@/lib/server/auth';
 import { saveUpload, deleteUpload } from '@/lib/server/storage';
+import path from 'node:path';
 export const runtime = 'nodejs'; export const dynamic = 'force-dynamic';
 
 function extOf(mime: string) {
-  return { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/svg+xml': '.svg' }[mime] || '';
+  return { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/svg+xml': '' }[mime] || '';
 }
 const stripQ = (p: string) => String(p || '').split('?')[0];
 async function unlinkPub(rel: string) {
@@ -30,14 +31,14 @@ export async function POST(req: Request) {
     if (f && typeof f === 'object' && typeof f.arrayBuffer === 'function' && f.size > 0) {
       buf = Buffer.from(await f.arrayBuffer());
       mime = f.type || '';
-      if (!mime && f.name) { const e = path.extname(f.name).toLowerCase(); mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' }[e] || ''; }
+      if (!mime && f.name) { const e = path.extname(f.name).toLowerCase(); mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': '' }[e] || ''; }
     }
   } else {
     const b = await req.json().catch(() => ({}));
     name = String(b.app_name || '').trim().slice(0, 40);
     removeLogo = !!b.remove_logo;
     if (b.logoData) {
-      const m = String(b.logoData).match(/^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,(.+)$/);
+      const m = String(b.logoData).match(/^data:image\/(png|jpeg|gif|webp);base64,(.+)$/);
       if (!m) return NextResponse.json({ success: false, message: 'Format logo tidak valid (PNG/JPG/GIF/WebP/SVG).' }, { status: 400 });
       buf = Buffer.from(m[2], 'base64');
       mime = 'image/' + m[1];

@@ -18,7 +18,7 @@ export default function ProfileForms({user,appName,appLogo,isAdmin}:any){
  {isAdmin?<Card><CardHeader><CardTitle>Identitas Aplikasi</CardTitle><CardDescription>Nama & logo yang tampil di sidebar dan login.</CardDescription></CardHeader><CardContent><form onSubmit={saveApp} className="space-y-3">
  {appLogo?<div className="flex items-center gap-3">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={appLogo} alt="Logo" className="h-12 w-12 rounded-md border object-contain"/>{removeLogo?'Logo akan dihapus.':<Button type="button" size="sm" variant="outline" onClick={()=>setRemoveLogo(true)}>Hapus Logo</Button>}{removeLogo?<Button type="button" size="sm" variant="ghost" onClick={()=>setRemoveLogo(false)}>Urungkan</Button>:null}</div>:null}
  <div className="space-y-1.5"><Label htmlFor="pf-appname">Nama Aplikasi</Label><Input id="pf-appname" value={app.app_name} onChange={e=>setApp({app_name:e.target.value})} maxLength={40}/></div>
- <div className="space-y-1.5"><Label htmlFor="pf-logo">Logo (png/jpg/gif/webp/svg, maks 2MB)</Label><Input id="pf-logo" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" onChange={e=>setLogo(e.target.files?.[0]||null)}/></div>
+ <div className="space-y-1.5"><Label htmlFor="pf-logo">Logo (png/jpg/gif/webp, maks 2MB)</Label><Input id="pf-logo" type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={e=>setLogo(e.target.files?.[0]||null)}/></div>
  <Button type="submit" disabled={b}>{b?<Loader2 className="animate-spin"/>:null}Simpan Identitas</Button></form></CardContent></Card>:null}
  </div>);
 }

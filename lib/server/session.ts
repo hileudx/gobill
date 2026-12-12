@@ -3,7 +3,8 @@ import 'server-only';
 import { cookies, headers } from 'next/headers';
 import crypto from 'node:crypto';
 
-const SECRET = process.env.SESSION_SECRET || 'gobill-forest-emerald-secret';
+const SECRET = process.env.SESSION_SECRET || '';
+if (!SECRET) console.error('[SECURITY] SESSION_SECRET belum diset — sesi TIDAK aman. Set env SESSION_SECRET sebelum production!');
 export const COOKIE_NAME = 'gobill_session';
 
 export type SessionUser = { id: number; username: string; name: string; role: string };

@@ -1,7 +1,0 @@
-/** @type {import('tailwindcss').Config} */
-module.exports = {
-  content: ['./views/**/*.ejs', './src/**/*.js'],
-  theme: { extend: {} },
-  plugins: [require('daisyui')],
-  daisyui: { themes: [{ gobill: { "primary": "#4f46e5", "primary-content": "#ffffff", "secondary": "#0ea5e9", "accent": "#10b981", "neutral": "#1f2937", "base-100": "#ffffff", "base-200": "#f9fafb", "base-300": "#e5e7eb", "base-content": "#111827" } }, "light"] },
-};

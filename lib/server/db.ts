@@ -167,13 +167,15 @@ export const db: any = new Proxy({}, {
   },
 });
 
-export async function initDb() {
+let _initPromise: Promise<void> | null = null;
+export function initDb() { if (!_initPromise) _initPromise = _initDb().catch((e) => { _initPromise = null; throw e; }); return _initPromise; }
+async function _initDb() {
   if (USE_SUPABASE) {
     // Pastikan tabel ada (schema.sql adalah sumber utama; ini hanya seed idempoten).
     const c = await q1('SELECT COUNT(*) as c FROM users').catch(() => null);
     if (c && Number(c.c) === 0) {
-      await run('INSERT INTO users (username,password,name,role) VALUES (?,?,?,?)', 'admin', bcrypt.hashSync('admin123', 10), 'Super Admin', 'super_admin');
-      console.log('[init] Default user created: admin / admin123');
+      if (process.env.ADMIN_PASSWORD) { await run('INSERT INTO users (username,password,name,role) VALUES (?,?,?,?)', 'admin', bcrypt.hashSync(process.env.ADMIN_PASSWORD, 10), 'Super Admin', 'super_admin'); console.log('[init] Default user created: admin (password dari env ADMIN_PASSWORD)'); }
+      else console.warn('[init] Tabel users kosong dan ADMIN_PASSWORD tidak diset — user awal tidak dibuat.');
     }
     await run("ALTER TABLE customers ADD COLUMN IF NOT EXISTS foto_rumah TEXT").catch(() => {});
     const defaults: Record<string, string> = {
@@ -242,8 +244,8 @@ export async function initDb() {
   const userCount = d.prepare('SELECT COUNT(*) as c FROM users').get().c;
   if (userCount === 0) {
     d.prepare('INSERT INTO users (username,password,name,role) VALUES (?,?,?,?)')
-      .run('admin', bcrypt.hashSync('admin123', 10), 'Super Admin', 'super_admin');
-    console.log('[init] Default user created: admin / admin123');
+      if (process.env.ADMIN_PASSWORD) { d.prepare('INSERT INTO users (username,password,name,role) VALUES (?,?,?,?)').run('admin', bcrypt.hashSync(process.env.ADMIN_PASSWORD, 10), 'Super Admin', 'super_admin'); console.log('[init] Default user created: admin (password dari env ADMIN_PASSWORD)'); }
+    else console.warn('[init] Tabel users kosong dan ADMIN_PASSWORD tidak diset — user awal tidak dibuat.');
   }
   const defaults: Record<string, string> = {
     wa_enabled: '0', wa_api_url: 'http://127.0.0.1:3000', wa_api_token: '', wa_device_id: '',
