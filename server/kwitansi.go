@@ -227,21 +227,24 @@ func renderKwitansiImage(ctx context.Context, data KwitansiData) (map[string]any
 	}
 	pngBytes := buf.Bytes()
 	file := "kwitansi-" + sanitizeFile(nomor) + ".png"
-	if useR2() {
-		key := "kwitansi/" + file
-		if url, err := putFileR2(key, pngBytes, "image/png"); err == nil {
-			if pub := r2PublicUrl(key); pub != "" {
-				return map[string]any{"ok": true, "file": file, "url": pub}, nil
-			}
-			_ = url
-		}
-	}
+	// Selalu tulis file lokal: waSendImage upload byte file ke GOWA lewat multipart
+	// (tidak bergantung R2_PUBLIC_URL / bucket publik). R2 hanya salinan tambahan.
 	dir := filepath.Join(cwd(), "data", "uploads")
 	os.MkdirAll(dir, 0755)
 	full := filepath.Join(dir, file)
-	os.WriteFile(full, pngBytes, 0644)
+	if err := os.WriteFile(full, pngBytes, 0644); err != nil {
+		return nil, err
+	}
 	ref := map[string]any{"ok": true, "file": file, "path": full}
-	if publicBase != "" {
+	if useR2() {
+		key := "kwitansi/" + file
+		if _, err := putFileR2(key, pngBytes, "image/png"); err == nil {
+			if pub := r2PublicUrl(key); pub != "" {
+				ref["url"] = pub
+			}
+		}
+	}
+	if _, ok := ref["url"]; !ok && publicBase != "" {
 		ref["url"] = publicBase + "/assets/img/" + file + "?v=" + fmt.Sprint(time.Now().UnixMilli())
 	}
 	return ref, nil

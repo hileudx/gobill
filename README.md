@@ -47,3 +47,14 @@ public/             # aset statis -> out/ saat build
 archive/            # arsip legacy (Next API, gobill-ui lama) — tidak ikut build
 data/gobill.sqlite  # database SQLite lokal
 ```
+
+## Docker (produksi)
+
+```bash
+cp .env.example .env   # isi TURSO_*, SESSION_SECRET, R2_* (R2_PUBLIC_URL opsional)
+docker compose up -d --build
+```
+
+- Build image memakai binary `gobill-linux-amd64` yang sudah di-commit (tidak compile Go di server kecil).
+- Volume `./data` di-mount ke `/app/data`; container jalan sebagai uid `10001`. Bila `./data` dibuat root, jalankan sekali: `chown -R 10001:10001 data` (kalau tidak, upload foto & tulis file kwitansi gagal `permission denied`).
+- `R2_PUBLIC_URL` tidak wajib: kwitansi & foto disimpan di R2 tapi pengiriman WA memakai upload file lokal, dan file disajikan lewat `/assets/img/`.
