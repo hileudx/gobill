@@ -1,63 +1,49 @@
-# GoBill (Node.js + SQLite) — Forest Emerald
+# GoBill (Go + Vite/React)
 
-Migrasi dari aplikasi billing PHP/MySQL ke **Node.js + Express + SQLite** dengan tema UI **Forest Emerald**.
+Frontend saat ini Vite + React Router (SPA) di `src/`, backend Go di `server/`.
+Build frontend menghasilkan `out/` yang disajikan binary Go (`cwd/out`) dengan fallback SPA untuk route non-API.
 
-## Fitur utama
-- Login (session, bcrypt)
-- Dashboard metrik pelanggan/tagihan
-- CRUD Pelanggan, Router, Paket
-- Tagihan: daftar, filter, tandai lunas, kirim WA per tagihan
-- Buat tagihan massal per periode
-- Reminder WA manual (antrean)
-- WhatsApp Gateway (GOWA): pengaturan, template, sambung QR, log, antrean
-- Topologi ODP (titik koordinat + link Google Maps)
-- Tes koneksi MikroTik (RouterOS API)
-- SQLite auto-migrate + auto-seed user default
-
-## Stack
-- Node.js (ESM)
-- Express + express-session
-- EJS templates
-- SQLite (`node:sqlite`, built-in Node 22)
-- bcryptjs
-- Bootstrap 4 + DataTables + SweetAlert2 (CDN)
-- Tema custom: `assets/css/theme-forest.css`
-
-## Menjalankan
+## Menjalankan (produksi)
 
 ```bash
+cd /root/webapp/gobill
 npm install
-npm start
+npm run build
+SESSION_SECRET=ganti-dengan-secret-acak-min-16-karakter PORT=3000 ./gobill-go-bin
 ```
 
 Buka: `http://localhost:3000`
 
-Login default:
-- Username: `admin`
-- Password: `admin123`
+Login awal mengikuti seed di database (`ADMIN_PASSWORD` / `GOBILL_SEED_ADMIN123=1` bila tabel users kosong).
 
-## Environment (opsional)
+## Development frontend
+
+```bash
+npm run dev   # Vite dev server; /api dan /assets diproxy ke http://localhost:3000
+npm run preview
+```
+
+## Environment backend (Go)
 
 ```bash
 PORT=3000
-SESSION_SECRET=ganti-dengan-secret-acak
+SESSION_SECRET=wajib-minimal-16-karakter
+GOBILL_FORCE_SQLITE=1        # paksa SQLite lokal data/gobill.sqlite
+SUPABASE_DB_URL=...          # atau DATABASE_URL untuk PostgreSQL
+COOKIE_SECURE=1              # bila di balik HTTPS proxy
 ```
 
-## Struktur
+## Struktur ringkas
 
 ```text
-src/
-  server.js      # Express app + routes
-  db.js          # SQLite init/schema
-  helpers.js     # util (rupiah, WA template, dll)
-  routeros.js    # MikroTik RouterOS API client (minimal)
-views/           # EJS views
-assets/css/      # theme-forest.css
-data/            # gobill.sqlite (dibuat otomatis)
-legacy_php/      # source PHP asli (referensi migrasi)
+index.html          # entry Vite
+src/main.tsx        # React Router + providers
+src/(main)/...      # halaman terproteksi (layout di src/layouts/MainLayout.tsx)
+src/(auth)/login/   # halaman login
+components/ hooks/ lib/client/  # UI bersama (shadcn/Radix + Tailwind v4)
+lib/theme.tsx lib/router.ts     # pengganti next-themes / next/navigation
+server/*.go         # API + static SPA fallback (out/)
+public/             # aset statis -> out/ saat build
+archive/            # arsip legacy (Next API, gobill-ui lama) — tidak ikut build
+data/gobill.sqlite  # database SQLite lokal
 ```
-
-## Catatan
-- Aplikasi Node.js ini berdiri sendiri (tidak butuh PHP/MySQL).
-- Integrasi MikroTik/WA mengikuti konfigurasi yang disimpan di tabel `settings`.
-- Folder `legacy_php/` disimpan sebagai arsip referensi dari versi PHP sebelumnya.

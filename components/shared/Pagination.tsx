@@ -1,5 +1,5 @@
 // @ts-nocheck
-import Link from 'next/link';
+import { Link } from 'react-router-dom';
 
 const BTN = "inline-flex min-h-11 min-w-11 items-center justify-center whitespace-nowrap rounded-md border px-3 text-sm font-medium bg-background hover:bg-accent disabled:pointer-events-none disabled:opacity-50 sm:h-8 sm:min-h-0 sm:min-w-0";
 const BTN_ACTIVE = "bg-primary text-primary-foreground hover:bg-primary/90 border-primary";
@@ -20,7 +20,7 @@ export default function Pagination({ basePath, params = {}, page, perPage, total
   const to = Math.min(total, page * perPage);
   const nums: number[] = [];
   for (let p = Math.max(1, page - 2); p <= Math.min(totalPages, page + 2); p++) nums.push(p);
-  const pageLink = (p: number, label: any, rel?: string) => <Link key={p} className={BTN} href={buildHref(p)} {...(rel ? { rel } : {})}>{label}</Link>;
+  const pageLink = (p: number, label: any, rel?: string) => <Link key={p} className={BTN} to={buildHref(p)} {...(rel ? { rel } : {})}>{label}</Link>;
   const prevBtn = page > 1 ? pageLink(page - 1, '\u00AB Sebelumnya', 'prev') : <span key="prev" className={DISABLED} aria-disabled="true">{'\u00AB Sebelumnya'}</span>;
   const nextBtn = page < totalPages ? pageLink(page + 1, 'Berikutnya \u00BB', 'next') : <span key="next" className={DISABLED} aria-disabled="true">{'Berikutnya \u00BB'}</span>;
   return (

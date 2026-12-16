@@ -1,0 +1,78 @@
+// @ts-nocheck
+import * as React from 'react';
+import { useRouter } from '@/lib/router';
+import { toast } from 'sonner';
+import { Loader2, RefreshCw } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+
+export default function RegisterForm({ packages, routers }: any){
+  const router = useRouter();
+  const [form, setForm] = React.useState({ name:'', address:'', phone:'', username_pppoe:'', router_id:'', package_id:'' });
+  const [secrets, setSecrets] = React.useState<any[]>([]);
+  const [loadingSecrets, setLoadingSecrets] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [foto, setFoto] = React.useState<File | null>(null);
+  const [fotoPreview, setFotoPreview] = React.useState('');
+  const set=(k:string,v:string)=>setForm((f:any)=>({...f,[k]:v}));
+  function pilihFoto(e: any) { const file = e.target.files?.[0] || null; setFoto(file); if (fotoPreview) URL.revokeObjectURL(fotoPreview); setFotoPreview(file ? URL.createObjectURL(file) : ''); }
+  async function loadSecrets(rid:string){
+    if(!rid){ setSecrets([]); return; }
+    setLoadingSecrets(true);
+    try{ const r=await fetch(`/api/ppp_secrets?router_id=${rid}`); const d=await r.json().catch(()=>({}));
+      if(d.success) setSecrets(d.secrets||[]); else { toast.error(d.message||'Gagal ambil secret'); setSecrets([]); }
+    }catch{ toast.error('Gagal konek server'); } finally{ setLoadingSecrets(false); }
+  }
+  async function submit(e:any){
+    e.preventDefault(); setBusy(true);
+    const idPelanggan = (form.username_pppoe||'').trim();
+    const fd = new FormData();
+    fd.append('name', form.name); fd.append('address', form.address||''); fd.append('phone', form.phone||'');
+    fd.append('username_pppoe', form.username_pppoe||''); fd.append('password_pppoe', idPelanggan);
+    if (form.router_id) fd.append('router_id', String(form.router_id));
+    fd.append('package_id', String(form.package_id||''));
+    if (foto) fd.append('foto_rumah', foto);
+    const res = await fetch('/api/customers', { method: 'POST', body: fd }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    const ok = !!res?.ok;
+    setBusy(false);
+    if(!ok||data.success===false){ toast.error(data.message||'Gagal menambahkan'); return; }
+    toast.success(data.message||'Pelanggan ditambahkan');
+    const newId = data.id ?? data.customer_id;
+    if(newId){ window.location.replace(`/customers/detail?id=${newId}`); } else { router.push('/customers?status=aktif'); }
+  }
+  return (
+    <Card className="max-w-3xl">
+      <CardHeader><CardTitle>Form Registrasi</CardTitle><CardDescription>WA aktivasi otomatis diantrekan bila gateway aktif.</CardDescription></CardHeader>
+      <CardContent>
+        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="r-name">Nama Pelanggan *</Label><Input id="r-name" value={form.name} onChange={e=>set('name',e.target.value)} required /></div>
+          <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="r-address">Alamat</Label><Input id="r-address" value={form.address} onChange={e=>set('address',e.target.value)} /></div>
+          <div className="space-y-1.5"><Label htmlFor="r-phone">WhatsApp</Label><Input id="r-phone" value={form.phone} onChange={e=>set('phone',e.target.value)} placeholder="08xxxxxxxxxx" /></div>
+          <div className="space-y-1.5"><Label>Paket *</Label><Select value={form.package_id||undefined} onValueChange={v=>set('package_id',v)} required><SelectTrigger><SelectValue placeholder="Pilih paket" /></SelectTrigger><SelectContent>{packages.map((p:any)=><SelectItem key={p.id} value={String(p.id)}>{p.nama_paket}</SelectItem>)}</SelectContent></Select></div>
+          <div className="space-y-1.5"><Label>Router</Label><Select value={form.router_id||undefined} onValueChange={v=>{ set('router_id',v); loadSecrets(v); }}><SelectTrigger><SelectValue placeholder="Pilih router (opsional)" /></SelectTrigger><SelectContent>{routers.map((r:any)=><SelectItem key={r.id} value={String(r.id)}>{r.lokasi_site||r.ip_address}</SelectItem>)}</SelectContent></Select></div>
+          <div className="space-y-1.5">
+            <Label htmlFor="r-pppoe">ID Pelanggan</Label>
+            <div className="flex gap-2">
+              <Input id="r-pppoe" value={form.username_pppoe} onChange={e=>set('username_pppoe',e.target.value)} placeholder="Kosong = otomatis / pilih dari MikroTik" list="pppoe-list" />
+              <Button type="button" variant="outline" size="icon" title="Muat secret dari MikroTik" disabled={loadingSecrets||!form.router_id} onClick={()=>loadSecrets(form.router_id)}>{loadingSecrets?<Loader2 className="animate-spin h-4 w-4"/>:<RefreshCw className="h-4 w-4"/>}</Button>
+            </div>
+            <datalist id="pppoe-list">{secrets.map((s:any)=><option key={s.name} value={s.name}>{s.profile}</option>)}</datalist>
+            {secrets.length?<p className="text-xs text-muted-foreground">{secrets.length} secret termuat dari MikroTik — pilih yang sudah ada, atau kosongkan agar sistem membuat secret baru saat registrasi.</p>:null}
+          </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="r-foto">Foto Rumah Pelanggan <span className="font-normal text-muted-foreground">(opsional)</span></Label>
+            <Input id="r-foto" type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={pilihFoto} />
+            <p className="text-xs text-muted-foreground">PNG/JPG/GIF/WebP, maks 5 MB. Boleh dikosongkan.</p>
+            {fotoPreview ? <div className="flex items-center gap-3 pt-1"><img src={fotoPreview} alt="Preview foto rumah" className="h-20 w-28 rounded-md border object-cover" /><Button type="button" size="sm" variant="outline" onClick={() => { setFoto(null); setFotoPreview(''); const el = document.getElementById('r-foto') as HTMLInputElement | null; if (el) el.value = ''; }}>Hapus foto</Button></div> : null}
+          </div>
+          <p className="text-xs text-muted-foreground sm:col-span-2">ID Pelanggan dipakai sebagai username &amp; password PPPoE di MikroTik. Kosongkan bila ingin ID dibuat otomatis.</p>
+          <div className="flex gap-2 sm:col-span-2 pt-2"><Button type="submit" disabled={busy}>{busy?<Loader2 className="animate-spin"/>:null}Tambah Pelanggan</Button></div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}

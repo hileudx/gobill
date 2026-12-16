@@ -4,7 +4,6 @@ import 'server-only';
 import { db, q, q1, run, getSetting, saveSetting } from './db';
 import { rupiah, waNormalizePhone, waRender, waDefaultTpl, nowLocal, todayLocal, monthLocal } from './helpers';
 import { RouterOSClient } from './routeros';
-import { startBaileys, stopBaileys, logoutBaileys, getBaileysStatus, getBaileysQr, sendBaileysMessage } from './wa_baileys';
 import { decryptRouter } from './crypto';
 
 // --- MikroTik profiles ---
@@ -43,9 +42,9 @@ export async function getMikrotikPppProfiles() {
 
 
 // --- WhatsApp gateway ---
+// Full GOWA: mode Baileys dihilangkan. Setting lama (wa_gateway_mode=baileys) diabaikan.
 export async function waGatewayMode() {
-  const mode = String(await getSetting('wa_gateway_mode', 'baileys') || 'baileys').toLowerCase();
-  return mode === 'gowa' ? 'gowa' : 'baileys';
+  return 'gowa';
 }
 export async function waGowaBase() {
   return String(await getSetting('wa_api_url', '') || '').trim().replace(/\/+$/, '');
@@ -80,18 +79,7 @@ export async function waSend(target, message, customerId = null, tipe = 'tagihan
   if (!enabled) return { ok: false, skipped: true, message: 'WA gateway nonaktif.' };
   if (!target || !message) { await log('gagal', 'target/pesan kosong'); return { ok: false, skipped: false, message: 'Nomor tujuan / pesan kosong.' }; }
 
-  if (mode === 'baileys') {
-    try {
-      const r = await sendBaileysMessage(target, message);
-      if (r.ok) { await log('terkirim', r.message || 'OK'); return { ok: true, skipped: false, message: r.message || 'Pesan terkirim.' }; }
-      await log('gagal', r.message || 'gagal');
-      return { ok: false, skipped: false, message: r.message || 'Gagal kirim WA.' };
-    } catch (e) {
-      await log('gagal', e.message || String(e));
-      return { ok: false, skipped: false, message: e.message || String(e) };
-    }
-  }
-
+  void mode;
   const base = await waGowaBase();
   if (!base) { await log('gagal', 'base URL kosong'); return { ok: false, skipped: true, message: 'Base URL GOWA belum dikonfigurasi.' }; }
   try {
@@ -102,7 +90,7 @@ export async function waSend(target, message, customerId = null, tipe = 'tagihan
     });
     const text = await resp.text();
     let j; try { j = JSON.parse(text); } catch { j = null; }
-    if (resp.ok && (!j || j.code === undefined || j.code === 200 || j.success === true)) {
+    if (resp.ok && (!j || j.code === undefined || j.code === 200 || j.code === 'SUCCESS' || j.code === 'OK' || j.success === true)) {
       await log('terkirim', text);
       return { ok: true, skipped: false, message: 'Pesan terkirim.' };
     }
@@ -115,26 +103,57 @@ export async function waSend(target, message, customerId = null, tipe = 'tagihan
   }
 }
 
+// Kirim gambar via GOWA POST /send/image (multipart: phone, caption, image_url). image_url harus URL publik.
+export async function waSendImage(target, caption, imageUrl, customerId = null, tipe = 'kwitansi') {
+  const enabled = String(await getSetting('wa_enabled', '0')) === '1';
+  const log = async (status, respon) => {
+    try {
+      await run(`INSERT INTO wa_logs (customer_id, tipe, target, pesan, status, respon) VALUES (?,?,?,?,?,?)`,
+        customerId, tipe, target, caption, status, String(respon).slice(0, 2000));
+    } catch {}
+  };
+  if (!enabled) return { ok: false, skipped: true, message: 'WA gateway nonaktif.' };
+  if (!target || !imageUrl) { await log('gagal', 'target/image kosong'); return { ok: false, skipped: false, message: 'Nomor tujuan / URL gambar kosong.' }; }
+  const base = await waGowaBase();
+  if (!base) { await log('gagal', 'base URL kosong'); return { ok: false, skipped: true, message: 'Base URL GOWA belum dikonfigurasi.' }; }
+  try {
+    const form = new FormData();
+    form.append('phone', target);
+    form.append('caption', String(caption || ''));
+    form.append('image_url', imageUrl);
+    const resp = await fetch(base + '/send/image', { method: 'POST', headers: await waHeaders(true), body: form });
+    const text = await resp.text();
+    let j; try { j = JSON.parse(text); } catch { j = null; }
+    const codeStr = j && j.code !== undefined ? String(j.code).toUpperCase() : '';
+    const ok = resp.ok && (!j || j.code === undefined || j.code === 200 || codeStr === 'SUCCESS' || codeStr === 'OK' || j.success === true);
+    await log(ok ? 'terkirim' : 'gagal', text);
+    return { ok, skipped: false, message: ok ? 'Gambar terkirim.' : ((j && (j.message || j.error)) || text || ('HTTP ' + resp.status)) };
+  } catch (e) {
+    await log('gagal', e.message);
+    return { ok: false, skipped: false, message: e.message };
+  }
+}
+
 export async function waGowaStatus() {
   const base = await waGowaBase();
   if (!base) return { ok: false, message: 'Base URL GOWA belum diisi.', data: {} };
+  const deviceId = String(await getSetting('wa_device_id', '') || '').trim();
   try {
-    const resp = await fetch(base + '/app/status', { headers: await waHeaders(true) });
+    // GOWA multi-device: /devices/{id}/status. GOWA lama: /app/status — coba device dulu bila Device ID terisi.
+    const resp = deviceId
+      ? await fetch(base + '/devices/' + encodeURIComponent(deviceId) + '/status', { headers: await waHeaders(true) })
+      : await fetch(base + '/app/status', { headers: await waHeaders(true) });
     const text = await resp.text();
     let j; try { j = JSON.parse(text); } catch { j = {}; }
     const resData = (j && j.results) || {};
     const connected = !!(resData.is_connected && resData.is_logged_in);
-    return { ok: resp.ok && connected, message: connected ? `GOWA terhubung (${resData.device_id || 'default'}).` : `GOWA: ${j.message || 'tidak terhubung'}`, data: resData };
+    return { ok: resp.ok && connected, message: connected ? `GOWA terhubung (${resData.device_id || deviceId || 'default'}).` : `GOWA: ${j.message || 'tidak terhubung'}`, data: resData };
   } catch (e) {
     return { ok: false, message: 'Gagal konek GOWA: ' + e.message, data: {} };
   }
 }
 
 export async function waGatewayStatus() {
-  if (await waGatewayMode() === 'baileys') {
-    const st = getBaileysStatus();
-    return { ok: !!st.connected, message: st.message || (st.connected ? 'WhatsApp terhubung.' : 'WhatsApp belum terhubung.'), data: st, mode: 'baileys' };
-  }
   const st = await waGowaStatus();
   return { ...st, mode: 'gowa' };
 }
@@ -142,15 +161,23 @@ export async function waGatewayStatus() {
 export async function waGowaQrLogin() {
   const base = await waGowaBase();
   if (!base) return { ok: false, message: 'Base URL GOWA belum diisi.' };
+  const deviceId = String(await getSetting('wa_device_id', '') || '').trim();
   try {
-    const resp = await fetch(base + '/app/login', { headers: await waHeaders() });
+    // GOWA multi-device: GET /devices/{id}/login. GOWA lama: /app/login.
+    const resp = deviceId
+      ? await fetch(base + '/devices/' + encodeURIComponent(deviceId) + '/login', { headers: await waHeaders() })
+      : await fetch(base + '/app/login', { headers: await waHeaders() });
     const text = await resp.text();
     let j; try { j = JSON.parse(text); } catch { j = {}; }
-    if (!resp.ok) return { ok: false, message: 'GOWA HTTP ' + resp.status + ': ' + (j.message || text.slice(0,200)) };
+    if (!resp.ok) {
+      // Sudah login: GOWA balas 400 'you are already logged in' — anggap terhubung, bukan error QR.
+      if (resp.status === 400 && /already logged in/i.test(String(j.message || text))) return { ok: true, alreadyLoggedIn: true, data: { device_id: deviceId } };
+      return { ok: false, message: 'GOWA HTTP ' + resp.status + ': ' + (j.message || text.slice(0,200)) };
+    }
     const results = j.results || {};
     const qrLink = results.qr_link || results.qrLink;
     if (!qrLink) return { ok: false, message: 'GOWA tidak mengembalikan qr_link.' };
-    return { ok: true, data: { device_id: results.device_id || await getSetting('wa_device_id',''), qr_link: qrLink, qr_duration: results.qr_duration || 0 } };
+    return { ok: true, data: { device_id: results.device_id || deviceId, qr_link: qrLink, qr_duration: results.qr_duration || 0 } };
   } catch (e) {
     return { ok: false, message: 'Gagal konek GOWA: ' + e.message };
   }

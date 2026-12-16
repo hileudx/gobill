@@ -1,0 +1,15 @@
+node_modules
+out
+gobill-go-bin
+gobill-linux-amd64
+gobill.zip
+data
+supabase
+.env
+.env.*
+!.env.example
+.git
+archive
+*.md
+*.log
+server/server

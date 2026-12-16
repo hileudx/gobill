@@ -1,14 +1,13 @@
-# deps & build
 node_modules/
-.next/
-.vercel/
-
-# env — jangan pernah commit secret
+out/
+data/
+archive/
+supabase/
 .env
 .env.*
 !.env.example
-
-# data lokal (SQLite, sesi WA) — di Vercel pakai Supabase
-data/
-*.sqlite
-*.sqlite-journal
+gobill-go-bin
+gobill-linux-amd64
+gobill-*.zip
+server/server
+*.log

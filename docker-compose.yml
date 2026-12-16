@@ -1,0 +1,24 @@
+services:
+  gobill:
+    build: .
+    image: gobill:latest
+    container_name: gobill
+    restart: unless-stopped
+    env_file: .env
+    # ponytail: bind ke localhost — akses publik lewat Cloudflare Tunnel
+    # (cloudflared -> http://127.0.0.1:3000). Hapus 127.0.0.1 bila perlu LAN langsung.
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/public-settings"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

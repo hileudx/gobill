@@ -1,9 +1,9 @@
-'use client';
 import * as React from 'react';
 import { toast } from 'sonner';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
+import { refreshPage } from '@/lib/refresh';
 
 export async function apiPost(url: string, body: any) {
   const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
@@ -30,7 +30,7 @@ export function useAction() {
       const { ok, data } = await fn();
       if (!ok || data.success === false) { toast.error(data.message || 'Gagal'); return false; }
       if (okMsg || data.message) toast.success(okMsg || data.message);
-      router.refresh();
+      refreshPage();
       return true;
     } catch (e: any) { toast.error(e.message || 'Gagal'); return false; }
     finally { setPending(false); }
