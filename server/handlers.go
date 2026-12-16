@@ -1883,7 +1883,7 @@ func handleMe(w http.ResponseWriter, r *http.Request) {
 // Nama & logo aplikasi statis — tidak dapat diubah dari frontend/DB.
 const (
 	staticAppName = "Gobill"
-	staticAppLogo = "/assets/img/app-logo.png"
+	staticAppLogo = "/assets/img/app-logo.png?v=2"
 )
 
 func handlePublicSettings(w http.ResponseWriter, r *http.Request) {
