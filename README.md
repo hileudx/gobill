@@ -56,5 +56,5 @@ docker compose up -d --build
 ```
 
 - Build image memakai binary `gobill-linux-amd64` yang sudah di-commit (tidak compile Go di server kecil).
-- Volume `./data` di-mount ke `/app/data`; container jalan sebagai uid `10001`. Bila `./data` dibuat root, jalankan sekali: `chown -R 10001:10001 data` (kalau tidak, upload foto & tulis file kwitansi gagal `permission denied`).
+- Volume `./data` di-mount ke `/app/data`. Entrypoint container memperbaiki owner `/app/data` lalu turun ke uid `10001` (tidak perlu chown manual di host).
 - `R2_PUBLIC_URL` tidak wajib: kwitansi & foto disimpan di R2 tapi pengiriman WA memakai upload file lokal, dan file disajikan lewat `/assets/img/`.

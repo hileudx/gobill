@@ -11,7 +11,7 @@ RUN NODE_OPTIONS=--max-old-space-size=1024 npm run build
 # 1 core / 1 GB tidak perlu compile modernc.org/sqlite (OOM saat go build).
 # Rebuild binary: GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o gobill-linux-amd64 ./server
 FROM alpine:3.20
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk add --no-cache ca-certificates tzdata su-exec \
     && adduser -D -H -u 10001 gobill
 WORKDIR /app
 COPY gobill-linux-amd64 /app/gobill-go-bin
@@ -19,7 +19,7 @@ COPY --from=web /src/out /app/out
 # public/ dipakai assetsImgHandler untuk logo statis (/assets/img/app-logo.webp)
 COPY public /app/public
 RUN mkdir -p /app/data/uploads /app/data/wa_auth && chown -R gobill:gobill /app
-USER gobill
 ENV TZ=Asia/Jakarta
 EXPOSE 3000
-CMD ["/app/gobill-go-bin"]
+# Bind-mount ./data dari host bisa milik root; perbaiki owner lalu turun ke uid gobill.
+CMD ["sh", "-c", "chown -R gobill:gobill /app/data && exec su-exec gobill /app/gobill-go-bin"]
