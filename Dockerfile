@@ -6,20 +6,15 @@ RUN npm ci
 COPY . .
 RUN NODE_OPTIONS=--max-old-space-size=1024 npm run build
 
-# Backend (Go, pure Go — modernc sqlite, tanpa CGO)
-FROM golang:1.27-alpine AS api
-WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
-COPY server ./server
-RUN CGO_ENABLED=0 go build -trimpath -o /gobill-go-bin ./server
-
 # Runtime
+# Binary Go di-build di mesin dev (linux/amd64, static) supaya server produksi
+# 1 core / 1 GB tidak perlu compile modernc.org/sqlite (OOM saat go build).
+# Rebuild binary: GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o gobill-linux-amd64 ./server
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata \
     && adduser -D -H -u 10001 gobill
 WORKDIR /app
-COPY --from=api /gobill-go-bin /app/gobill-go-bin
+COPY gobill-linux-amd64 /app/gobill-go-bin
 COPY --from=web /src/out /app/out
 RUN mkdir -p /app/data/uploads /app/data/wa_auth && chown -R gobill:gobill /app
 USER gobill

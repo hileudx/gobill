@@ -7,7 +7,6 @@ supabase/
 .env.*
 !.env.example
 gobill-go-bin
-gobill-linux-amd64
 gobill-*.zip
 server/server
 *.log
