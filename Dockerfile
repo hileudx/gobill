@@ -16,6 +16,8 @@ RUN apk add --no-cache ca-certificates tzdata \
 WORKDIR /app
 COPY gobill-linux-amd64 /app/gobill-go-bin
 COPY --from=web /src/out /app/out
+# public/ dipakai assetsImgHandler untuk logo statis (/assets/img/app-logo.webp)
+COPY public /app/public
 RUN mkdir -p /app/data/uploads /app/data/wa_auth && chown -R gobill:gobill /app
 USER gobill
 ENV TZ=Asia/Jakarta
