@@ -3,8 +3,8 @@ import * as React from 'react';
 import LoginForm from './LoginForm';
 
 export default function LoginPage() {
-  const [appName, setAppName] = React.useState('GoBill');
-  const [appLogo, setAppLogo] = React.useState('');
+  const [appName, setAppName] = React.useState('Gobill');
+  const [appLogo, setAppLogo] = React.useState('/assets/img/app-logo.webp?v=2');
   React.useEffect(() => {
     (async () => {
       try {

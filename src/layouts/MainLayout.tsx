@@ -8,8 +8,8 @@ import { REFRESH_EVENT } from '@/lib/refresh';
 export default function MainLayout() {
   const [user, setUser] = React.useState<any>(null);
   const [ready, setReady] = React.useState(false);
-  const [appName, setAppName] = React.useState('GoBill');
-  const [appLogo, setAppLogo] = React.useState('');
+  const [appName, setAppName] = React.useState('Gobill');
+  const [appLogo, setAppLogo] = React.useState('/assets/img/app-logo.webp?v=2');
   const [refreshKey, setRefreshKey] = React.useState(0);
   // ponytail: refresh = remount AppShell+Outlet (data halaman fetch ulang dari API);
   // <Toaster/> ada di luar MainLayout sehingga toast tidak ikut hilang. Upgrade ke
