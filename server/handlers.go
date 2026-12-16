@@ -591,8 +591,17 @@ func handleDelete(w http.ResponseWriter, r *http.Request, table string) {
 		fail(w, 400, "Tabel tidak valid.")
 		return
 	}
+	var fotoRef string
+	if table == "customers" {
+		if row, _ := queryOne(ctx, "SELECT foto_rumah FROM customers WHERE id=?", id); row != nil {
+			fotoRef = toStr(row["foto_rumah"])
+		}
+	}
 	if execFail(w, ctx, "hapus data", "DELETE FROM "+table+" WHERE id=?", id) {
 		return
+	}
+	if fotoRef != "" {
+		deleteUpload(fotoRef)
 	}
 	msgs := map[string]string{"packages": "Paket berhasil dihapus.", "customers": "Pelanggan berhasil dihapus.", "routers": "Router berhasil dihapus.", "olts": "OLT berhasil dihapus."}
 	okJSON(w, msgs[table], nil)

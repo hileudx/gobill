@@ -40,7 +40,7 @@ func hmacSHA256(key, data []byte) []byte {
 }
 func sha256Hex(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
-func r2Request(method, key string, body []byte) (int, []byte, http.Header, error) {
+func r2Request(method, key string, body []byte, ct string) (int, []byte, http.Header, error) {
 	bucket := r2Env("R2_BUCKET")
 	account := r2Env("R2_ACCOUNT_ID")
 	host := bucket + "." + account + ".r2.cloudflarestorage.com"
@@ -57,6 +57,10 @@ func r2Request(method, key string, body []byte) (int, []byte, http.Header, error
 	canonURI := "/" + strings.Join(parts, "/")
 	signedHeaders := "host;x-amz-content-sha256;x-amz-date"
 	canonHeaders := "host:" + host + "\n" + "x-amz-content-sha256:" + payloadHash + "\n" + "x-amz-date:" + amzDate + "\n"
+	if ct != "" {
+		signedHeaders = "content-type;" + signedHeaders
+		canonHeaders = "content-type:" + ct + "\n" + canonHeaders
+	}
 	canonReq := strings.Join([]string{method, canonURI, "", canonHeaders, signedHeaders, payloadHash}, "\n")
 	scope := dateStamp + "/auto/s3/aws4_request"
 	stringToSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + sha256Hex([]byte(canonReq))
@@ -78,6 +82,9 @@ func r2Request(method, key string, body []byte) (int, []byte, http.Header, error
 	req.Header.Set("x-amz-date", amzDate)
 	req.Header.Set("x-amz-content-sha256", payloadHash)
 	req.Header.Set("Authorization", auth)
+	if ct != "" {
+		req.Header.Set("Content-Type", ct)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return 0, nil, nil, err
@@ -87,9 +94,7 @@ func r2Request(method, key string, body []byte) (int, []byte, http.Header, error
 	return resp.StatusCode, b, resp.Header, nil
 }
 func putFileR2(key string, body []byte, ct string) (string, error) {
-	// Content-Type tidak ikut signed headers persis spec (SignedHeaders host;x-amz-...)
-	code, b, _, err := r2Request("PUT", key, body)
-	_ = ct
+	code, b, _, err := r2Request("PUT", key, body, ct)
 	if err != nil {
 		return "", err
 	}
@@ -102,7 +107,7 @@ func putFileR2(key string, body []byte, ct string) (string, error) {
 	return "/assets/img/" + path.Base(key), nil
 }
 func getFileR2(key string) ([]byte, string, bool) {
-	code, b, h, err := r2Request("GET", key, nil)
+	code, b, h, err := r2Request("GET", key, nil, "")
 	if err != nil || code < 200 || code >= 300 {
 		return nil, "", false
 	}
@@ -114,7 +119,7 @@ func getFileR2(key string) ([]byte, string, bool) {
 }
 func deleteFileR2(key string) {
 	if key != "" {
-		r2Request("DELETE", key, nil)
+		r2Request("DELETE", key, nil, "")
 	}
 }
 
@@ -183,7 +188,14 @@ func keyFromRef(ref string) string {
 func deleteUpload(ref string) {
 	k := keyFromRef(ref)
 	if useR2() && k != "" && !strings.HasPrefix(k, "/assets/") {
-		deleteFileR2(k)
+		// Ref /assets/img/<base> tidak membawa folder R2; coba semua prefix yang dipakai.
+		if strings.Contains(k, "/") {
+			deleteFileR2(k)
+		} else {
+			for _, p := range []string{"rumah/", "app/", "kwitansi/", ""} {
+				deleteFileR2(p + k)
+			}
+		}
 	} else {
 		deleteLocalUpload(k)
 	}
