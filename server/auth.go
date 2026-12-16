@@ -200,7 +200,6 @@ var capabilityRegistry = []capabilityDef{
 	{"wa.queue", "Proses antrean WA"},
 	{"cron.view", "Lihat cron/scheduler"},
 	{"cron.run", "Jalankan cron manual"},
-	{"profile.appname", "Ubah nama & logo aplikasi"},
 	{"mikrotik.test", "Tes koneksi MikroTik"},
 	{"olt.view", "Lihat daftar OLT"},
 	{"olt.manage", "Tambah/ubah/hapus OLT"},
@@ -216,7 +215,7 @@ func capabilityLabels() map[string]string {
 
 var defaultPermsByRole = map[string][]string{
 	"teknisi": {"dashboard", "customers.view", "customers.register", "invoices.view", "remote.customer", "pppoe.view", "topologi.view", "topologi.manage", "unmanaged.view"},
-	"admin":   {"dashboard", "customers.view", "customers.register", "customers.edit", "customers.delete", "customers.import", "invoices.view", "invoices.pay", "invoices.mass", "routers.view", "routers.manage", "packages.view", "packages.manage", "remote.customer", "pppoe.view", "topologi.view", "topologi.manage", "unmanaged.view", "wa.send", "wa.settings", "wa.connect", "wa.templates", "wa.logs", "wa.resend", "wa.queue", "cron.view", "cron.run", "profile.appname", "mikrotik.test", "olt.view", "olt.manage"},
+	"admin":   {"dashboard", "customers.view", "customers.register", "customers.edit", "customers.delete", "customers.import", "invoices.view", "invoices.pay", "invoices.mass", "routers.view", "routers.manage", "packages.view", "packages.manage", "remote.customer", "pppoe.view", "topologi.view", "topologi.manage", "unmanaged.view", "wa.send", "wa.settings", "wa.connect", "wa.templates", "wa.logs", "wa.resend", "wa.queue", "cron.view", "cron.run", "mikrotik.test", "olt.view", "olt.manage"},
 }
 
 func permissionDefs() []capabilityDef { return capabilityRegistry }

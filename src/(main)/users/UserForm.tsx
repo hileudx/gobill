@@ -54,7 +54,6 @@ export default function UserForm(_:any){
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('wa.queue')} onChange={e=>togglePerm('wa.queue', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Proses antrean WA</span></label>
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('cron.view')} onChange={e=>togglePerm('cron.view', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Lihat cron/scheduler</span></label>
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('cron.run')} onChange={e=>togglePerm('cron.run', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Jalankan cron manual</span></label>
-        <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('profile.appname')} onChange={e=>togglePerm('profile.appname', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Ubah nama & logo aplikasi</span></label>
       </div></div>
 </div>
  <div><Button type="submit" disabled={b}>{b?<Loader2 className="animate-spin"/>:null}Tambah Pengguna</Button></div>

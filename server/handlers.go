@@ -284,145 +284,9 @@ func handleProfilePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleProfileAppname(w http.ResponseWriter, r *http.Request) {
-	u := requireCap(w, r, "profile.appname")
-	if u == nil {
-		return
-	}
-	ctx := r.Context()
-	ct := r.Header.Get("Content-Type")
-	var appName string
-	removeLogo := false
-	var logoData string
-	var logoFile multipart.File
-	var logoFH *multipart.FileHeader
-	if strings.Contains(ct, "multipart/form-data") {
-		if err := r.ParseMultipartForm(4 << 20); err != nil {
-			fail(w, 400, "Data form tidak valid.")
-			return
-		}
-		appName = strings.TrimSpace(r.FormValue("app_name"))
-		removeLogo = r.FormValue("remove_logo") == "1"
-		if f, fh, ok := readUpload(r, "logo"); ok {
-			logoFile, logoFH = f, fh
-			defer f.Close()
-		}
-	} else if strings.Contains(ct, "application/x-www-form-urlencoded") {
-		_ = r.ParseForm()
-		appName = strings.TrimSpace(r.FormValue("app_name"))
-		removeLogo = r.FormValue("remove_logo") == "1"
-		logoData = r.FormValue("logoData")
-	} else {
-		m := readJSON(r)
-		appName = strings.TrimSpace(jStr(m, "app_name"))
-		removeLogo = jBool(m, "remove_logo")
-		logoData = jStr(m, "logoData")
-	}
-	if appName == "" {
-		fail(w, 400, "Nama aplikasi wajib diisi.")
-		return
-	}
-	if len([]rune(appName)) > 40 {
-		appName = string([]rune(appName)[:40])
-	}
-	oldLogo := getSetting(ctx, "app_logo", "")
-	if removeLogo {
-		if err := saveSetting(ctx, "app_name", appName); err != nil {
-			fail(w, 500, "Gagal menyimpan nama aplikasi: "+err.Error())
-			return
-		}
-		if err := saveSetting(ctx, "app_logo", ""); err != nil {
-			fail(w, 500, "Gagal menghapus logo: "+err.Error())
-			return
-		}
-		if oldLogo != "" {
-			deleteUpload(oldLogo)
-		}
-		okJSON(w, "Logo dihapus dan nama aplikasi diperbarui.", nil)
-		return
-	}
-	var ext string
-	var buf []byte
-	if logoFile != nil {
-		ext = extOf(logoFH.Filename)
-		if ext == "" {
-			ext = "svg"
-		}
-		if !isImageExt(ext) && ext != "svg" {
-			// extOf svg dikosongkan di TS -> ditolak; di Go: svg ditolak juga bila dari file? Samakan: terima png/jpg/gif/webp saja utk file, svg hanya data-uri lama tidak didukung -> tolak
-			fail(w, 400, "Format logo tidak valid (PNG/JPG/GIF/WebP/SVG).")
-			return
-		}
-		if ext == "svg" {
-			// TS: extOf mengosongkan svg sehingga whitelist menolak. Pertahankan perilaku TS.
-			fail(w, 400, "Format logo tidak valid (PNG/JPG/GIF/WebP/SVG).")
-			return
-		}
-		if ext == "jpeg" {
-			ext = "jpg"
-		}
-		if logoFH.Size > 2*1024*1024 {
-			fail(w, 400, "Ukuran logo maks 2 MB.")
-			return
-		}
-		b, _ := io.ReadAll(logoFile)
-		buf = b
-	} else if logoData != "" {
-		// data URI base64
-		idx := strings.Index(logoData, ",")
-		var b64 string
-		var mime string
-		if idx >= 0 {
-			b64 = logoData[idx+1:]
-			mime = logoData[:idx]
-		} else {
-			b64 = logoData
-			mime = ""
-		}
-		_ = mime
-		decoded, err := decodeB64(b64)
-		if err != nil {
-			fail(w, 400, "Format logo tidak valid (PNG/JPG/GIF/WebP/SVG).")
-			return
-		}
-		buf = decoded
-		// deteksi ext dari magic / mime
-		ext = detectImageExt(buf)
-		if ext == "" {
-			fail(w, 400, "Format logo tidak valid (PNG/JPG/GIF/WebP/SVG).")
-			return
-		}
-		if len(buf) > 2*1024*1024 {
-			fail(w, 400, "Ukuran logo maks 2 MB.")
-			return
-		}
-	} else {
-		// tanpa logo baru: hanya nama yang berubah
-		if err := saveSetting(ctx, "app_name", appName); err != nil {
-			fail(w, 500, "Gagal menyimpan nama aplikasi: "+err.Error())
-			return
-		}
-		okJSON(w, "Nama aplikasi & logo diperbarui.", nil)
-		return
-	}
-	// Logo: selalu lokal, jangan R2. Validasi+simpan file DULU, nama terakhir —
-	// kegagalan di tengah tidak lagi menyisakan perubahan setengah jalan.
-	saved, err := saveLogoLocal(buf, ext)
-	if err != nil {
-		fail(w, 500, "Gagal simpan logo: "+err.Error())
-		return
-	}
-	newRef := saved + "?v=" + strconv.FormatInt(time.Now().UnixMilli(), 10)
-	if err := saveSetting(ctx, "app_logo", newRef); err != nil {
-		fail(w, 500, "Gagal menyimpan logo: "+err.Error())
-		return
-	}
-	if err := saveSetting(ctx, "app_name", appName); err != nil {
-		fail(w, 500, "Gagal menyimpan nama aplikasi: "+err.Error())
-		return
-	}
-	okJSON(w, "Nama aplikasi & logo diperbarui.", nil)
+	// ponytail: nama aplikasi & logo statis (const staticAppName/staticAppLogo); ubah lewat kode + rebuild.
+	fail(w, 403, "Nama aplikasi dan logo bersifat tetap.")
 }
-
 func detectImageExt(b []byte) string {
 	if len(b) >= 4 && b[0] == 0x89 && b[1] == 'P' {
 		return "png"
@@ -2016,18 +1880,17 @@ func handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"success": true, "user": map[string]any{"id": u.ID, "username": u.Username, "name": u.Name, "role": u.Role}, "permissions": perms, "permissionDefs": permissionDefs(), "invoiceCounts": map[string]any{"berjalan": countInv(berjalanWhere), "nunggak": countInv(nunggakWhere)}})
 }
 
+// Nama & logo aplikasi statis — tidak dapat diubah dari frontend/DB.
+const (
+	staticAppName = "Gobill"
+	staticAppLogo = "/assets/img/app-logo.png"
+)
+
 func handlePublicSettings(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
 	writeJSON(w, 200, map[string]any{
-		"success": true,
-		"app_name": func() string {
-			s := getSetting(ctx, "app_name", "GoBill")
-			if s == "" {
-				return "GoBill"
-			}
-			return s
-		}(),
-		"app_logo": getSetting(ctx, "app_logo", ""),
+		"success":  true,
+		"app_name": staticAppName,
+		"app_logo": staticAppLogo,
 	})
 }
 
@@ -2563,15 +2426,10 @@ func handleProfileData(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		return
 	}
-	ctx := r.Context()
-	appName := getSetting(ctx, "app_name", "GoBill")
-	if appName == "" {
-		appName = "GoBill"
-	}
 	writeJSON(w, 200, map[string]any{
 		"success": true,
 		"user":    map[string]any{"id": u.ID, "username": u.Username, "name": u.Name, "role": u.Role},
-		"appName": appName, "appLogo": getSetting(ctx, "app_logo", ""), "isAdmin": hasCapability(u, "users.view"),
+		"appName": staticAppName, "appLogo": staticAppLogo, "isAdmin": hasCapability(u, "users.view"),
 	})
 }
 
