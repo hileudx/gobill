@@ -49,7 +49,10 @@ type waResult struct {
 	Raw     map[string]any `json:"-"`
 }
 
-func waDo(ctx context.Context, method, path string, body []byte) (int, map[string]any, []byte, error) {
+// waDoTimeout: panggilan GOWA dengan timeout kustom. Login/QR bisa butuh
+// sampai ~90s (GetQRChannel menunggu kode pertama dari WA); 30s default sering
+// timeout duluan → GoBill mengira gagal dan me-refresh QR terus-menerus.
+func waDoTimeout(ctx context.Context, method, path string, body []byte, timeout time.Duration) (int, map[string]any, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, waBase(ctx)+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, nil, err
@@ -57,7 +60,7 @@ func waDo(ctx context.Context, method, path string, body []byte) (int, map[strin
 	for k, v := range waHeaders(ctx) {
 		req.Header.Set(k, v)
 	}
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: timeout}
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, nil, nil, err
@@ -67,6 +70,10 @@ func waDo(ctx context.Context, method, path string, body []byte) (int, map[strin
 	out := map[string]any{}
 	_ = json.Unmarshal(raw, &out)
 	return resp.StatusCode, out, raw, nil
+}
+
+func waDo(ctx context.Context, method, path string, body []byte) (int, map[string]any, []byte, error) {
+	return waDoTimeout(ctx, method, path, body, 30*time.Second)
 }
 
 func logWa(ctx context.Context, customerID int64, tipe, target, msg, status, respon string) {
@@ -175,7 +182,7 @@ func waGowaStatus(ctx context.Context) map[string]any {
 	if d := waDeviceID(ctx); d != "" {
 		path = "/devices/" + d + "/status"
 	}
-	code, out, _, err := waDo(ctx, "GET", path, nil)
+	code, out, _, err := waDoTimeout(ctx, "GET", path, nil, 90*time.Second)
 	if err != nil || code < 200 || code >= 300 {
 		if err != nil {
 			res["message"] = err.Error()
@@ -226,7 +233,7 @@ func waGowaQrLogin(ctx context.Context) map[string]any {
 	if d := waDeviceID(ctx); d != "" {
 		path = "/devices/" + d + "/login"
 	}
-	code, out, _, err := waDo(ctx, "GET", path, nil)
+	code, out, _, err := waDoTimeout(ctx, "GET", path, nil, 90*time.Second)
 	if err != nil {
 		res["message"] = err.Error()
 		return res

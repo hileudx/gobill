@@ -1564,8 +1564,28 @@ func handleGowaQr(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(200)
 		_, _ = w.Write(b)
+	case "status":
+		// Read-only: JANGAN panggil /login di sini. Tiap panggilan /login ke GOWA
+		// memutus client lalu mulai ulang QR flow; polling status tiap 5 dtk dulu
+		// bikin QR tidak pernah stabil muncul.
+		st := waGowaStatus(ctx)
+		writeJSON(w, 200, map[string]any{"success": true, "mode": "gowa", "connected": isTrue(st["connected"]), "status": st})
 	case "logout", "stop":
-		writeJSON(w, 200, map[string]any{"success": true, "mode": "gowa", "message": "Logout/hentikan device dari dashboard GOWA (GoBill hanya memakai API GOWA)."})
+		d := waDeviceID(ctx)
+		if d == "" {
+			fail(w, 400, "Device ID GOWA belum diisi di Pengaturan WA.")
+			return
+		}
+		code, _, _, err := waDo(ctx, "POST", "/devices/"+d+"/logout", []byte("{}"))
+		if err != nil {
+			fail(w, 502, "Gagal logout: "+err.Error())
+			return
+		}
+		if code < 200 || code >= 300 {
+			fail(w, 502, fmt.Sprintf("GOWA HTTP %d", code))
+			return
+		}
+		writeJSON(w, 200, map[string]any{"success": true, "mode": "gowa", "message": "Device dilogout dari GOWA."})
 	default:
 		res := waGowaQrLogin(ctx)
 		if !isTrue(res["ok"]) {
