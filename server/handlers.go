@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/csv"
 	"encoding/hex"
@@ -2050,8 +2051,18 @@ func handleRoutersData(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"success": true, "rows": emptySlice(rows)})
 }
 
+// controlAuthorized: endpoint kontrol tenant fail-closed — wajib CONTROL_TOKEN & cocok (constant-time).
+func controlAuthorized(r *http.Request) bool {
+	want := os.Getenv("CONTROL_TOKEN")
+	if want == "" {
+		return false
+	}
+	got := r.Header.Get("X-Control-Token")
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
 func handleTenantsData(w http.ResponseWriter, r *http.Request) {
-	if ctrlTok := os.Getenv("CONTROL_TOKEN"); ctrlTok != "" && r.Header.Get("X-Control-Token") != ctrlTok {
+	if !controlAuthorized(r) {
 		fail(w, 403, "Akses kontrol ditolak (token tidak valid).")
 		return
 	}
@@ -2061,11 +2072,17 @@ func handleTenantsData(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"success": true, "tenants": list})
+	// Sanitasi token sensitif agar tidak terekspos di API
+	sanitized := []tenantRow{}
+	for _, t := range list {
+		t.TursoToken = ""
+		sanitized = append(sanitized, t)
+	}
+	writeJSON(w, 200, map[string]any{"success": true, "tenants": sanitized})
 }
 
 func handleTenantsPost(w http.ResponseWriter, r *http.Request) {
-	if ctrlTok := os.Getenv("CONTROL_TOKEN"); ctrlTok != "" && r.Header.Get("X-Control-Token") != ctrlTok {
+	if !controlAuthorized(r) {
 		fail(w, 403, "Akses kontrol ditolak (token tidak valid).")
 		return
 	}
@@ -2082,6 +2099,7 @@ func handleTenantsPost(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
+	t.TursoToken = ""
 	writeJSON(w, 200, map[string]any{"success": true, "message": "Tenant berhasil dibuat.", "tenant": t})
 }
 
