@@ -14,7 +14,7 @@ import { refreshPage } from '@/lib/refresh';
 export default function CustomerEditForm({ row, routers, packages }: any) {
   const router = useRouter();
   const [editing, setEditing] = React.useState(false);
-  const [form, setForm] = React.useState({ name: row.nama_pelanggan || '', address: row.alamat || '', phone: row.whatsapp || '', router_id: row.router_id ? String(row.router_id) : '', package_id: row.package_id ? String(row.package_id) : '', status: row.status || 'aktif' });
+  const [form, setForm] = React.useState({ name: row.nama_pelanggan || '', address: row.alamat || '', phone: row.whatsapp || '', username_pppoe: row.pppoe_username || '', router_id: row.router_id ? String(row.router_id) : '', package_id: row.package_id ? String(row.package_id) : '', status: row.status || 'aktif' });
   const [fotoBaru, setFotoBaru] = React.useState<File | null>(null);
   const [fotoPreview, setFotoPreview] = React.useState('');
   const [busy, setBusy] = React.useState(false);
@@ -37,6 +37,7 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
         fd.append('name', form.name);
         fd.append('address', form.address || '');
         fd.append('phone', form.phone || '');
+        fd.append('username_pppoe', form.username_pppoe || '');
         if (form.router_id) fd.append('router_id', String(form.router_id));
         fd.append('package_id', String(form.package_id || ''));
         fd.append('status', form.status || 'aktif');
@@ -68,12 +69,13 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
   return (
     <div className="w-full">
       <div className="mb-3 flex items-center justify-end gap-4">
-        <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={() => { setEditing(false); setForm({ name: row.nama_pelanggan || '', address: row.alamat || '', phone: row.whatsapp || '', router_id: row.router_id ? String(row.router_id) : '', package_id: row.package_id ? String(row.package_id) : '', status: row.status || 'aktif' }); setFotoBaru(null); setFotoPreview(''); const el = document.getElementById('ce-foto') as HTMLInputElement | null; if (el) el.value = ''; }}><X className="mr-1.5 h-3.5 w-3.5" />Batal</Button>
+        <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={() => { setEditing(false); setForm({ name: row.nama_pelanggan || '', address: row.alamat || '', phone: row.whatsapp || '', username_pppoe: row.pppoe_username || '', router_id: row.router_id ? String(row.router_id) : '', package_id: row.package_id ? String(row.package_id) : '', status: row.status || 'aktif' }); setFotoBaru(null); setFotoPreview(''); const el = document.getElementById('ce-foto') as HTMLInputElement | null; if (el) el.value = ''; }}><X className="mr-1.5 h-3.5 w-3.5" />Batal</Button>
       </div>
         <form onSubmit={save} className="space-y-3">
           <div className="space-y-1.5"><Label htmlFor="ce-name">Nama</Label><Input id="ce-name" value={form.name} onChange={e => set('name', e.target.value)} required /></div>
           <div className="space-y-1.5"><Label htmlFor="ce-address">Alamat</Label><Input id="ce-address" value={form.address} onChange={e => set('address', e.target.value)} /></div>
           <div className="space-y-1.5"><Label htmlFor="ce-phone">WhatsApp</Label><Input id="ce-phone" value={form.phone} onChange={e => set('phone', e.target.value)} /></div>
+          <div className="space-y-1.5"><Label htmlFor="ce-pppoe">ID Pelanggan / Username PPPoE</Label><Input id="ce-pppoe" value={form.username_pppoe} onChange={e => set('username_pppoe', e.target.value)} /></div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5"><Label>Router</Label><Select value={form.router_id || undefined} onValueChange={v => set('router_id', v)}><SelectTrigger><SelectValue placeholder="Pilih router" /></SelectTrigger><SelectContent>{routers.map((r: any) => <SelectItem key={r.id} value={String(r.id)}>{r.lokasi_site || r.ip_address}</SelectItem>)}</SelectContent></Select></div>
             <div className="space-y-1.5"><Label>Paket</Label><Select value={form.package_id || undefined} onValueChange={v => set('package_id', v)}><SelectTrigger><SelectValue placeholder="Pilih paket" /></SelectTrigger><SelectContent>{packages.map((p: any) => <SelectItem key={p.id} value={String(p.id)}>{p.nama_paket}</SelectItem>)}</SelectContent></Select></div>
