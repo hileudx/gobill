@@ -148,6 +148,12 @@ func fail(w http.ResponseWriter, status int, msg string) {
 func requireUser(w http.ResponseWriter, r *http.Request) *SessionUser {
 	u := freshUser(r.Context(), r)
 	if u == nil {
+		// Cookie masih ada & valid tapi lookup DB gagal (Turso lambat/timeout):
+		// ini error server sementara, bukan logout. Jangan paksa user ke /login.
+		if getCurrentUser(r) != nil {
+			fail(w, 503, "Server sibuk, silakan coba lagi.")
+			return nil
+		}
 		fail(w, 401, "Session habis. Silakan login ulang.")
 		return nil
 	}
@@ -269,6 +275,10 @@ func hasCapability(u *SessionUser, key string) bool {
 func requireCap(w http.ResponseWriter, r *http.Request, key string) *SessionUser {
 	u := freshUser(r.Context(), r)
 	if u == nil {
+		if getCurrentUser(r) != nil {
+			fail(w, 503, "Server sibuk, silakan coba lagi.")
+			return nil
+		}
 		fail(w, 401, "Session habis. Silakan login ulang.")
 		return nil
 	}
@@ -282,6 +292,10 @@ func requireCap(w http.ResponseWriter, r *http.Request, key string) *SessionUser
 func requireRole(w http.ResponseWriter, r *http.Request, roles ...string) *SessionUser {
 	u := freshUser(r.Context(), r)
 	if u == nil {
+		if getCurrentUser(r) != nil {
+			fail(w, 503, "Server sibuk, silakan coba lagi.")
+			return nil
+		}
 		fail(w, 401, "Session habis. Silakan login ulang.")
 		return nil
 	}

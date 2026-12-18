@@ -82,9 +82,9 @@ export default function AppShell({ user, appName, appLogo, children }: any) {
   }
   const initials = (user?.name || user?.username || '?').split(' ').map((s: string) => s[0]).slice(0, 2).join('').toUpperCase();
   return (
-    <SidebarProvider>
+    <SidebarProvider defaultOpen={false}>
       <CloseMobileOnNav />
-      <Sidebar collapsible="icon">
+      <Sidebar collapsible="offcanvas">
         <SidebarHeader>
           <SidebarMenu>
             <SidebarMenuItem>
