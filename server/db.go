@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,11 +21,38 @@ import (
 )
 
 var (
-	usePG  bool
-	pgPool *pgxpool.Pool
-	sqlite *sql.DB
-	dbURL  string
+	usePG       bool
+	pgPool      *pgxpool.Pool
+	dbURL       string
+	defaultConn *dbConn
 )
+
+// dbConn: koneksi database terisolasi per tenant (schema-level multi-tenant).
+// sqlite = file DB per tenant; tursoURL/tursoToken = DB Turso per tenant.
+// usePG/pgPool tetap global (driver family tunggal); PG belum mendukung multi-tenant.
+type dbConn struct {
+	slug       string
+	sqlite     *sql.DB
+	tursoURL   string
+	tursoToken string
+}
+
+func (c *dbConn) turso() bool { return c != nil && c.tursoURL != "" && c.tursoToken != "" }
+
+type ctxKey int
+
+const ctxKeyConn ctxKey = 0
+
+func ctxWithConn(ctx context.Context, c *dbConn) context.Context {
+	return context.WithValue(ctx, ctxKeyConn, c)
+}
+
+func connFromCtx(ctx context.Context) *dbConn {
+	if c, ok := ctx.Value(ctxKeyConn).(*dbConn); ok && c != nil {
+		return c
+	}
+	return defaultConn
+}
 
 type ExecResult struct {
 	LastInsertID int64
@@ -151,8 +177,9 @@ func plainVal(v any) any {
 }
 
 func queryAll(ctx context.Context, sqlText string, params ...any) ([]map[string]any, error) {
-	if tursoEnabled() {
-		return tursoQueryAll(ctx, sqlText, params...)
+	c := connFromCtx(ctx)
+	if c.turso() {
+		return tursoQueryAll(ctx, c, sqlText, params...)
 	}
 	if usePG {
 		text, vals := numbered(toPg(sqlText), params)
@@ -163,7 +190,7 @@ func queryAll(ctx context.Context, sqlText string, params ...any) ([]map[string]
 		defer rows.Close()
 		return scanRows(rows)
 	}
-	rows, err := sqlite.QueryContext(ctx, toSQLite(sqlText), params...)
+	rows, err := c.sqlite.QueryContext(ctx, toSQLite(sqlText), params...)
 	if err != nil {
 		return nil, err
 	}
@@ -228,8 +255,9 @@ func scanSQLRows(rows *sql.Rows) ([]map[string]any, error) {
 }
 
 func queryExec(ctx context.Context, sqlText string, params ...any) (ExecResult, error) {
-	if tursoEnabled() {
-		return tursoQueryExec(ctx, sqlText, params...)
+	c := connFromCtx(ctx)
+	if c.turso() {
+		return tursoQueryExec(ctx, c, sqlText, params...)
 	}
 	if usePG {
 		s := toPg(sqlText)
@@ -275,7 +303,7 @@ func queryExec(ctx context.Context, sqlText string, params ...any) (ExecResult, 
 		}
 		return ExecResult{LastInsertID: lastID, Changes: changes}, nil
 	}
-	res, err := sqlite.ExecContext(ctx, toSQLite(sqlText), params...)
+	res, err := c.sqlite.ExecContext(ctx, toSQLite(sqlText), params...)
 	if err != nil {
 		return ExecResult{}, err
 	}
@@ -342,8 +370,9 @@ func saveSetting(ctx context.Context, key, value string) error {
 // txExecResult menjalankan sqls dalam satu transaksi dan mengembalikan daftar
 // baris-terpengaruh per statement (untuk guard atomik, mis. bayar tagihan).
 func txExecResult(ctx context.Context, sqls [][]any) ([]int64, error) {
-	if tursoEnabled() {
-		return tursoTxExecAll(ctx, sqls)
+	c := connFromCtx(ctx)
+	if c.turso() {
+		return tursoTxExecAll(ctx, c, sqls)
 	}
 	if usePG {
 		conn, err := pgPool.Acquire(ctx)
@@ -380,7 +409,7 @@ func txExecResult(ctx context.Context, sqls [][]any) ([]int64, error) {
 		committed = true
 		return out, nil
 	}
-	tx, err := sqlite.BeginTx(ctx, nil)
+	tx, err := c.sqlite.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -407,8 +436,9 @@ func txExecResult(ctx context.Context, sqls [][]any) ([]int64, error) {
 
 // transaksi manual satu koneksi
 func txExec(ctx context.Context, sqls [][]any) error {
-	if tursoEnabled() {
-		return tursoTxExec(ctx, sqls)
+	c := connFromCtx(ctx)
+	if c.turso() {
+		return tursoTxExec(ctx, c, sqls)
 	}
 	if usePG {
 		conn, err := pgPool.Acquire(ctx)
@@ -441,7 +471,7 @@ func txExec(ctx context.Context, sqls [][]any) error {
 		committed = true
 		return nil
 	}
-	tx, err := sqlite.BeginTx(ctx, nil)
+	tx, err := c.sqlite.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -473,7 +503,9 @@ var defaultSettings = map[string]string{
 }
 
 func initDb(ctx context.Context) error {
-	if usePG && !tursoEnabled() {
+	c := connFromCtx(ctx)
+	sqlite := c.sqlite // alias lokal; turso/PG tidak memakai ini
+	if usePG && !c.turso() {
 		c, err := queryOne(ctx, "SELECT COUNT(*) as c FROM users")
 		if err == nil && c != nil {
 			cnt := toInt64(c["c"])
@@ -553,11 +585,11 @@ func initDb(ctx context.Context) error {
 		`CREATE INDEX IF NOT EXISTS idx_wa_queue_status ON wa_queue(status, scheduled_at)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_customer_periode ON invoices(customer_id, periode_bulan)`,
 	}
-	if tursoEnabled() {
-		if err := tursoSeq(ctx, stmts); err != nil {
+	if c.turso() {
+		if err := tursoSeq(ctx, c, stmts); err != nil {
 			return err
 		}
-		_, _ = tursoQueryExec(ctx, "ALTER TABLE users ADD COLUMN permissions TEXT NOT NULL DEFAULT ''")
+		_, _ = tursoQueryExec(ctx, c, "ALTER TABLE users ADD COLUMN permissions TEXT NOT NULL DEFAULT ''")
 		// ponytail: rebuild tabel agar CHECK menerima role 'admin'.
 		// Turso/libSQL = SQLite, jadi RENAME + CREATE + INSERT SELECT aman.
 		// Upgrade path: tidak ada (cek schema sekali per boot, murah).
@@ -569,8 +601,8 @@ func initDb(ctx context.Context) error {
 			if !strings.Contains(ddl, "'admin'") {
 				// ponytail: jangan RENAME users (SQLite menulis ulang FK tabel lain ke nama lama).
 				// Buat tabel baru, salin, drop lama, rename baru.
-				_, _ = tursoQueryExec(ctx, "PRAGMA foreign_keys=OFF")
-				_ = tursoSeq(ctx, []string{
+				_, _ = tursoQueryExec(ctx, c, "PRAGMA foreign_keys=OFF")
+				_ = tursoSeq(ctx, c, []string{
 					"CREATE TABLE users_new (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'super_admin' CHECK(role IN ('super_admin','admin','teknisi')), permissions TEXT NOT NULL DEFAULT '')",
 					"INSERT INTO users_new (id,username,password,name,role,permissions) SELECT id,username,password,name,role,COALESCE(permissions,'') FROM users",
 					"DROP TABLE users",
@@ -579,12 +611,12 @@ func initDb(ctx context.Context) error {
 				})
 			}
 		}
-		_, _ = tursoQueryExec(ctx, "ALTER TABLE customers ADD COLUMN foto_rumah TEXT")
-		_, _ = tursoQueryExec(ctx, "ALTER TABLE payments ADD COLUMN metode TEXT DEFAULT ''")
+		_, _ = tursoQueryExec(ctx, c, "ALTER TABLE customers ADD COLUMN foto_rumah TEXT")
+		_, _ = tursoQueryExec(ctx, c, "ALTER TABLE payments ADD COLUMN metode TEXT DEFAULT ''")
 		// ponytail: pulihkan FK payments bila sempat tertulis ke users_old_admin oleh rebuild lama.
 		if r, _ := queryOne(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name='payments' AND sql LIKE '%users_old_admin%'"); r != nil {
-			_, _ = tursoQueryExec(ctx, "PRAGMA foreign_keys=OFF")
-			_ = tursoSeq(ctx, []string{
+			_, _ = tursoQueryExec(ctx, c, "PRAGMA foreign_keys=OFF")
+			_ = tursoSeq(ctx, c, []string{
 				"CREATE TABLE payments_new (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE, nominal_bayar REAL NOT NULL DEFAULT 0, tanggal_bayar TEXT, diproses_oleh INTEGER REFERENCES users(id) ON DELETE SET NULL, keterangan TEXT, metode TEXT DEFAULT '')",
 				"INSERT INTO payments_new (id,invoice_id,nominal_bayar,tanggal_bayar,diproses_oleh,keterangan,metode) SELECT id,invoice_id,nominal_bayar,tanggal_bayar,diproses_oleh,keterangan,metode FROM payments",
 				"DROP TABLE payments",
@@ -635,8 +667,8 @@ func initDb(ctx context.Context) error {
 			}
 		}
 	}
-	c, _ := queryOne(ctx, "SELECT COUNT(*) as c FROM users")
-	if c != nil && toInt64(c["c"]) == 0 {
+	row, _ := queryOne(ctx, "SELECT COUNT(*) as c FROM users")
+	if row != nil && toInt64(row["c"]) == 0 {
 		if pw := os.Getenv("ADMIN_PASSWORD"); pw != "" {
 			hash, herr := bcrypt.GenerateFromPassword([]byte(pw), 10)
 			if herr == nil {
@@ -648,7 +680,7 @@ func initDb(ctx context.Context) error {
 		}
 	}
 	// task spec: seed admin bcrypt ADMIN_PASSWORD default admin123 (SQLite-only bila env kosong & users kosong)
-	if c != nil && toInt64(c["c"]) == 0 {
+	if row != nil && toInt64(row["c"]) == 0 {
 		// sudah ditangani di atas bila ADMIN_PASSWORD ada; bila kosong dan spec minta default admin123:
 		// db.ts asli TIDAK membuat user bila ADMIN_PASSWORD kosong. Pertahankan db.ts, KECUALI env GOBILL_SEED_ADMIN123=1
 		if os.Getenv("GOBILL_SEED_ADMIN123") == "1" {
@@ -657,8 +689,8 @@ func initDb(ctx context.Context) error {
 		}
 	}
 	for k, v := range defaultSettings {
-		if tursoEnabled() {
-			_, _ = tursoQueryExec(ctx, "INSERT OR IGNORE INTO settings (kunci,nilai) VALUES (?,?)", k, v)
+		if c.turso() {
+			_, _ = tursoQueryExec(ctx, c, "INSERT OR IGNORE INTO settings (kunci,nilai) VALUES (?,?)", k, v)
 		} else {
 			_, _ = sqlite.ExecContext(ctx, "INSERT OR IGNORE INTO settings (kunci,nilai) VALUES (?,?)", k, v)
 		}
@@ -667,23 +699,8 @@ func initDb(ctx context.Context) error {
 }
 
 func openDB(ctx context.Context) error {
-	if raw := os.Getenv("TURSO_DATABASE_URL"); raw != "" && os.Getenv("GOBILL_FORCE_SQLITE") != "1" {
-		if os.Getenv("TURSO_AUTH_TOKEN") == "" {
-			return fmt.Errorf("TURSO_DATABASE_URL disetel tapi TURSO_AUTH_TOKEN kosong")
-		}
-		tursoURL = tursoBaseURL(raw)
-		tursoToken = os.Getenv("TURSO_AUTH_TOKEN")
-		usePG = false
-		if err := tursoHealth(ctx); err != nil {
-			return fmt.Errorf("turso tidak terjangkau: %w", err)
-		}
-		log.Printf("[db] Turso aktif: %s", tursoURL)
-		return nil
-	}
-	tursoURL, tursoToken = "", ""
-	if os.Getenv("GOBILL_FORCE_SQLITE") == "1" {
-		dbURL = ""
-	} else {
+	// PG: single-tenant (belum mendukung multi-tenant schema-level).
+	if os.Getenv("GOBILL_FORCE_SQLITE") != "1" {
 		dbURL = os.Getenv("SUPABASE_DB_URL")
 		if dbURL == "" {
 			dbURL = os.Getenv("DATABASE_URL")
@@ -707,26 +724,11 @@ func openDB(ctx context.Context) error {
 			return err
 		}
 		pgPool = pool
+		defaultConn = &dbConn{slug: "default"}
 		return nil
 	}
+	// SQLite/Turso: koneksi per-tenant dibuka oleh openTenantConn (lihat tenant.go).
 	usePG = false
-	dir := filepath.Join(cwd(), "data")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	path := filepath.Join(dir, "gobill.sqlite")
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=case_sensitive_like(0)")
-	if err != nil {
-		return err
-	}
-	db.SetMaxOpenConns(1)
-	sqlite = db
-	if _, err := db.Exec("PRAGMA journal_mode = WAL;"); err != nil {
-		return err
-	}
-	if _, err := db.Exec("PRAGMA foreign_keys = ON;"); err != nil {
-		return err
-	}
 	return nil
 }
 

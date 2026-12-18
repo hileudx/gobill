@@ -55,6 +55,7 @@ func loadDotEnv() {
 
 type SessionUser struct {
 	ID          int64           `json:"id"`
+	TenantID    string          `json:"tenant_id"`
 	Username    string          `json:"username"`
 	Name        string          `json:"name"`
 	Role        string          `json:"role"`
@@ -124,6 +125,10 @@ func freshUser(ctx context.Context, r *http.Request) *SessionUser {
 	if u == nil {
 		return nil
 	}
+	slug := ctxTenantSlug(ctx)
+	if u.TenantID != "" && u.TenantID != slug {
+		return nil
+	}
 	row, err := queryOne(ctx, "SELECT id, username, name, role, permissions FROM users WHERE id = ?", u.ID)
 	if err != nil || row == nil {
 		return nil
@@ -133,7 +138,7 @@ func freshUser(ctx context.Context, r *http.Request) *SessionUser {
 	}
 	role := toStr(row["role"])
 	perms := parsePermissions(role, toStr(row["permissions"]))
-	return &SessionUser{ID: toInt64(row["id"]), Username: toStr(row["username"]), Name: toStr(row["name"]), Role: role, Permissions: perms}
+	return &SessionUser{ID: toInt64(row["id"]), TenantID: slug, Username: toStr(row["username"]), Name: toStr(row["name"]), Role: role, Permissions: perms}
 }
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")

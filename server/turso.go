@@ -19,9 +19,8 @@ import (
 )
 
 var (
-	tursoURL   string // https://<db>-<org>.turso.io (tanpa trailing path)
-	tursoToken string
-	tursoHTTP  = &http.Client{Timeout: 30 * time.Second}
+	// tursoURL/tursoToken pindah ke dbConn (per-tenant). Ini client HTTP bersama.
+	tursoHTTP = &http.Client{Timeout: 30 * time.Second}
 )
 
 type tursoValue struct {
@@ -80,7 +79,8 @@ type tursoPipelineResp struct {
 	Results []tursoStreamResp `json:"results"`
 }
 
-func tursoEnabled() bool { return tursoURL != "" && tursoToken != "" }
+// tursoEnabled: kompatibilitas — true bila koneksi default ber-modus Turso.
+func tursoEnabled() bool { return defaultConn.turso() }
 
 // tursoBaseURL normalisasi input operator: libsql://x atau turso://x -> https://x;
 // https://x tetap; trailing slash dibuang. Token wajib ada (fail-fast di openDB).
@@ -200,16 +200,16 @@ func tursoDecode(v tursoValue) any {
 
 // tursoPipeline jalankan requests pada satu koneksi (baton diteruskan bila ada).
 // Mengembalikan hasil execute per-request (urut sama seperti requests execute).
-func tursoPipeline(ctx context.Context, baton string, reqs []tursoReq) (*tursoPipelineResp, error) {
+func tursoPipeline(ctx context.Context, c *dbConn, baton string, reqs []tursoReq) (*tursoPipelineResp, error) {
 	body, err := json.Marshal(tursoPipelineReq{Baton: baton, Requests: reqs})
 	if err != nil {
 		return nil, err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, tursoURL+"/v2/pipeline", bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.tursoURL+"/v2/pipeline", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+tursoToken)
+	httpReq.Header.Set("Authorization", "Bearer "+c.tursoToken)
 	httpReq.Header.Set("Content-Type", "application/json")
 	resp, err := tursoHTTP.Do(httpReq)
 	if err != nil {
@@ -230,13 +230,13 @@ func tursoPipeline(ctx context.Context, baton string, reqs []tursoReq) (*tursoPi
 	return &out, nil
 }
 
-func tursoExecOne(ctx context.Context, sqlText string, params []any) (*tursoResult, error) {
+func tursoExecOne(ctx context.Context, c *dbConn, sqlText string, params []any) (*tursoResult, error) {
 	args := make([]tursoValue, 0, len(params))
 	for _, p := range params {
 		args = append(args, tursoArg(p))
 	}
 	want := true
-	resp, err := tursoPipeline(ctx, "", []tursoReq{
+	resp, err := tursoPipeline(ctx, c, "", []tursoReq{
 		{Type: "execute", Stmt: &tursoStmt{SQL: toSQLite(sqlText), Args: args, WantRows: want}},
 		{Type: "close"},
 	})
@@ -254,8 +254,8 @@ func tursoExecOne(ctx context.Context, sqlText string, params []any) (*tursoResu
 	return nil, fmt.Errorf("turso: hasil kosong")
 }
 
-func tursoQueryAll(ctx context.Context, sqlText string, params ...any) ([]map[string]any, error) {
-	res, err := tursoExecOne(ctx, sqlText, params)
+func tursoQueryAll(ctx context.Context, c *dbConn, sqlText string, params ...any) ([]map[string]any, error) {
+	res, err := tursoExecOne(ctx, c, sqlText, params)
 	if err != nil {
 		return nil, err
 	}
@@ -274,8 +274,8 @@ func tursoQueryAll(ctx context.Context, sqlText string, params ...any) ([]map[st
 	return out, nil
 }
 
-func tursoQueryExec(ctx context.Context, sqlText string, params ...any) (ExecResult, error) {
-	res, err := tursoExecOne(ctx, sqlText, params)
+func tursoQueryExec(ctx context.Context, c *dbConn, sqlText string, params ...any) (ExecResult, error) {
+	res, err := tursoExecOne(ctx, c, sqlText, params)
 	if err != nil {
 		return ExecResult{}, err
 	}
@@ -287,7 +287,7 @@ func tursoQueryExec(ctx context.Context, sqlText string, params ...any) (ExecRes
 }
 
 // tursoTxExecAll: semua statement dalam satu pipeline BEGIN..COMMIT pada koneksi yang sama.
-func tursoTxExecAll(ctx context.Context, sqls [][]any) ([]int64, error) {
+func tursoTxExecAll(ctx context.Context, c *dbConn, sqls [][]any) ([]int64, error) {
 	reqs := make([]tursoReq, 0, len(sqls)+3)
 	reqs = append(reqs, tursoReq{Type: "execute", Stmt: &tursoStmt{SQL: "BEGIN"}})
 	for _, item := range sqls {
@@ -303,7 +303,7 @@ func tursoTxExecAll(ctx context.Context, sqls [][]any) ([]int64, error) {
 	}
 	reqs = append(reqs, tursoReq{Type: "execute", Stmt: &tursoStmt{SQL: "COMMIT"}})
 	reqs = append(reqs, tursoReq{Type: "close"})
-	resp, err := tursoPipeline(ctx, "", reqs)
+	resp, err := tursoPipeline(ctx, c, "", reqs)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +316,7 @@ func tursoTxExecAll(ctx context.Context, sqls [][]any) ([]int64, error) {
 			// pipeline di atas ditutup setelah COMMIT; bila error terjadi sebelum
 			// COMMIT, server belum commit) — jangan andalkan close membatalkan tx.
 			if resp.Baton != nil && *resp.Baton != "" {
-				_, _ = tursoPipeline(ctx, *resp.Baton, []tursoReq{
+				_, _ = tursoPipeline(ctx, c, *resp.Baton, []tursoReq{
 					{Type: "execute", Stmt: &tursoStmt{SQL: "ROLLBACK"}},
 					{Type: "close"},
 				})
@@ -336,17 +336,17 @@ func tursoTxExecAll(ctx context.Context, sqls [][]any) ([]int64, error) {
 	return out, nil
 }
 
-func tursoTxExec(ctx context.Context, sqls [][]any) error {
-	_, err := tursoTxExecAll(ctx, sqls)
+func tursoTxExec(ctx context.Context, c *dbConn, sqls [][]any) error {
+	_, err := tursoTxExecAll(ctx, c, sqls)
 	return err
 }
 
-func tursoHealth(ctx context.Context) error {
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, tursoURL+"/health", nil)
+func tursoHealth(ctx context.Context, c *dbConn) error {
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, c.tursoURL+"/health", nil)
 	if err != nil {
 		return err
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+tursoToken)
+	httpReq.Header.Set("Authorization", "Bearer "+c.tursoToken)
 	resp, err := tursoHTTP.Do(httpReq)
 	if err != nil {
 		return err
@@ -360,13 +360,13 @@ func tursoHealth(ctx context.Context) error {
 }
 
 // tursoSeq: jalankan banyak statement SQL mentah (tanpa args) dalam satu koneksi.
-func tursoSeq(ctx context.Context, sqls []string) error {
+func tursoSeq(ctx context.Context, c *dbConn, sqls []string) error {
 	reqs := make([]tursoReq, 0, len(sqls)+1)
 	for _, s := range sqls {
 		reqs = append(reqs, tursoReq{Type: "execute", Stmt: &tursoStmt{SQL: toSQLite(s)}})
 	}
 	reqs = append(reqs, tursoReq{Type: "close"})
-	resp, err := tursoPipeline(ctx, "", reqs)
+	resp, err := tursoPipeline(ctx, c, "", reqs)
 	if err != nil {
 		return err
 	}

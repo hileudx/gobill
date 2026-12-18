@@ -181,7 +181,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clearAttempts(ipKey, userKey)
-	u := SessionUser{ID: toInt64(row["id"]), Username: toStr(row["username"]), Name: toStr(row["name"]), Role: toStr(row["role"])}
+	u := SessionUser{ID: toInt64(row["id"]), TenantID: ctxTenantSlug(ctx), Username: toStr(row["username"]), Name: toStr(row["name"]), Role: toStr(row["role"])}
 	setSessionCookie(w, r, u)
 	if acceptsHTML(r) {
 		http.Redirect(w, r, "/dashboard", http.StatusFound)
@@ -2048,6 +2048,41 @@ func handleRoutersData(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rows, _ := queryAll(ctx, "SELECT id,lokasi_site,ip_address,api_username,api_port,remote_port,status,last_check FROM routers ORDER BY id DESC")
 	writeJSON(w, 200, map[string]any{"success": true, "rows": emptySlice(rows)})
+}
+
+func handleTenantsData(w http.ResponseWriter, r *http.Request) {
+	if ctrlTok := os.Getenv("CONTROL_TOKEN"); ctrlTok != "" && r.Header.Get("X-Control-Token") != ctrlTok {
+		fail(w, 403, "Akses kontrol ditolak (token tidak valid).")
+		return
+	}
+	ctx := r.Context()
+	list, err := listTenants(ctx)
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"success": true, "tenants": list})
+}
+
+func handleTenantsPost(w http.ResponseWriter, r *http.Request) {
+	if ctrlTok := os.Getenv("CONTROL_TOKEN"); ctrlTok != "" && r.Header.Get("X-Control-Token") != ctrlTok {
+		fail(w, 403, "Akses kontrol ditolak (token tidak valid).")
+		return
+	}
+	ctx := r.Context()
+	m := readJSON(r)
+	slug := jStr(m, "slug")
+	nama := jStr(m, "nama")
+	driver := jStr(m, "driver")
+	tursoURL := jStr(m, "turso_url")
+	tursoToken := jStr(m, "turso_token")
+
+	t, err := createTenant(ctx, slug, nama, driver, tursoURL, tursoToken)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"success": true, "message": "Tenant berhasil dibuat.", "tenant": t})
 }
 
 func handleUsersData(w http.ResponseWriter, r *http.Request) {

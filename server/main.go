@@ -72,13 +72,23 @@ func main() {
 	if err := openDB(ctx); err != nil {
 		log.Fatalf("openDB: %v", err)
 	}
-	if err := initDb(ctx); err != nil {
-		log.Fatalf("initDb: %v", err)
+	if err := initControlDB(ctx); err != nil {
+		log.Fatalf("initControlDB: %v", err)
 	}
+	if err := seedDefaultTenant(ctx); err != nil {
+		log.Fatalf("seedDefaultTenant: %v", err)
+	}
+	def, err := openTenantConn(ctx, "default")
+	if err != nil {
+		log.Fatalf("openTenantConn(default): %v", err)
+	}
+	ctx = ctxWithConn(ctx, def)
 	reencryptLegacyRouterPasswords(ctx)
 
 	mux := http.NewServeMux()
 	// --- API GET ---
+	mux.HandleFunc("GET /api/tenants", handleTenantsData)
+	mux.HandleFunc("POST /api/tenants", handleTenantsPost)
 	mux.HandleFunc("GET /api/me", handleMe)
 	mux.HandleFunc("GET /api/public-settings", handlePublicSettings)
 	mux.HandleFunc("GET /api/public/settings", handlePublicSettings)
@@ -149,7 +159,7 @@ func main() {
 	startCronScheduler(ctx)
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           csrfGuard(mux),
+		Handler:           tenantMiddleware(csrfGuard(mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	log.Printf("GoBill listening.prod on :%s (db pg=%v)", port, usePG)
