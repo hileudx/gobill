@@ -1923,6 +1923,36 @@ func countWhere(ctx context.Context, where string) int64 {
 	return toInt64(row["c"])
 }
 
+func handleSaasOverview(w http.ResponseWriter, r *http.Request) {
+	if !controlAuthorized(r) {
+		fail(w, 403, "Akses kontrol ditolak (token tidak valid).")
+		return
+	}
+	ctx := r.Context()
+	tenants, err := listTenants(ctx)
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	aktif, turso, sqlite := 0, 0, 0
+	for _, t := range tenants {
+		if t.Aktif {
+			aktif++
+		}
+		if t.Driver == "turso" {
+			turso++
+		} else {
+			sqlite++
+		}
+	}
+	writeJSON(w, 200, map[string]any{
+		"success": true,
+		"total": len(tenants), "aktif": aktif, "nonaktif": len(tenants) - aktif,
+		"turso": turso, "sqlite": sqlite,
+		"r2": useR2(), "gowa_url": getSetting(ctx, "wa_api_url", ""),
+	})
+}
+
 func handleDashboard(w http.ResponseWriter, r *http.Request) {
 	if requireUser(w, r) == nil {
 		return
