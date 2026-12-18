@@ -90,6 +90,8 @@ func main() {
 	mux.HandleFunc("GET /api/tenants", handleTenantsData)
 	mux.HandleFunc("POST /api/tenants", handleTenantsPost)
 	mux.HandleFunc("GET /api/saas/overview", handleSaasOverview)
+	mux.HandleFunc("GET /api/infra/r2", handleR2Data)
+	mux.HandleFunc("POST /api/infra/r2", handleR2Post)
 	mux.HandleFunc("GET /api/me", handleMe)
 	mux.HandleFunc("GET /api/public-settings", handlePublicSettings)
 	mux.HandleFunc("GET /api/public/settings", handlePublicSettings)
