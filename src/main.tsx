@@ -19,6 +19,7 @@ import PackagesPage from './(main)/packages/page';
 import RoutersPage from './(main)/routers/page';
 import OltsPage from './(main)/olt/page';
 import UsersPage from './(main)/users/page';
+import TenantsPage from './(main)/tenants/page';
 import ProfilePage from './(main)/profile/page';
 import TopologiPage from './(main)/topologi/page';
 import ReminderPage from './(main)/reminder/page';
@@ -62,6 +63,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/routers" element={<RoutersPage />} />
               <Route path="/olt" element={<OltsPage />} />
               <Route path="/users" element={<UsersPage />} />
+              <Route path="/tenants" element={<TenantsPage />} />
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/topologi" element={<TopologiPage />} />
               <Route path="/reminder" element={<ReminderPage />} />

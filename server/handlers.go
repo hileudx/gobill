@@ -1898,7 +1898,7 @@ func handleMe(w http.ResponseWriter, r *http.Request) {
 			perms = append(perms, c.Key)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"success": true, "user": map[string]any{"id": u.ID, "username": u.Username, "name": u.Name, "role": u.Role}, "permissions": perms, "permissionDefs": permissionDefs(), "invoiceCounts": map[string]any{"berjalan": countInv(berjalanWhere), "nunggak": countInv(nunggakWhere)}})
+	writeJSON(w, 200, map[string]any{"success": true, "user": map[string]any{"id": u.ID, "username": u.Username, "name": u.Name, "role": u.Role, "tenantSlug": ctxTenantSlug(ctx)}, "permissions": perms, "permissionDefs": permissionDefs(), "invoiceCounts": map[string]any{"berjalan": countInv(berjalanWhere), "nunggak": countInv(nunggakWhere)}})
 }
 
 // Nama & logo aplikasi statis — tidak dapat diubah dari frontend/DB.
@@ -2051,14 +2051,15 @@ func handleRoutersData(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"success": true, "rows": emptySlice(rows)})
 }
 
-// controlAuthorized: endpoint kontrol tenant fail-closed — wajib CONTROL_TOKEN & cocok (constant-time).
 func controlAuthorized(r *http.Request) bool {
 	want := os.Getenv("CONTROL_TOKEN")
-	if want == "" {
-		return false
-	}
 	got := r.Header.Get("X-Control-Token")
-	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+	if want != "" && got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
+		return true
+	}
+	// Izinkan super_admin yang login di tenant default (domain tunggal, UI manajemen).
+	u := freshUser(r.Context(), r)
+	return u != nil && ctxTenantSlug(r.Context()) == "default" && u.Role == "super_admin"
 }
 
 func handleTenantsData(w http.ResponseWriter, r *http.Request) {

@@ -12,7 +12,7 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Gauge, UserPlus, UserCheck, UserX, Upload, EyeOff, Cable, Receipt, CircleCheck, TriangleAlert, Banknote, Network, Package, Users, MapPin, Settings, QrCode, FileText, ScrollText, Clock, LogOut, KeyRound, ChevronDown } from 'lucide-react';
+import { Gauge, UserPlus, UserCheck, UserX, Upload, EyeOff, Cable, Receipt, CircleCheck, TriangleAlert, Banknote, Network, Package, Users, MapPin, Settings, QrCode, FileText, ScrollText, Clock, LogOut, KeyRound, ChevronDown, Building2 } from 'lucide-react';
 
 const ALL_PERMS = ['dashboard','customers.view','customers.register','customers.edit','customers.delete','customers.import','invoices.view','invoices.pay','invoices.mass','routers.view','routers.manage','packages.view','packages.manage','users.view','users.manage','remote.customer','pppoe.view','topologi.view','topologi.manage','unmanaged.view','wa.send','wa.settings','wa.connect','wa.templates','wa.logs','wa.resend','wa.queue','cron.view','cron.run','mikrotik.test','olt.view','olt.manage'];
 
@@ -48,8 +48,10 @@ function buildGroups(user: any) {
   if (can('topologi.view')) pengaturan.push({ href: '/topologi', label: 'Topologi ODP', icon: MapPin });
   if (can('olt.view')) pengaturan.push({ href: '/olt', label: 'OLT', icon: Cable });
   if (pengaturan.length) groups.push({ label: 'Pengaturan', items: pengaturan });
+  if (user?.role === 'super_admin' && user?.tenantSlug === 'default') {
+    groups.push({ label: 'SaaS', items: [{ href: '/tenants', label: 'Tenant', icon: Building2 }] });
+  }
   const waSys: any[] = [];
-  if (can('wa.settings')) waSys.push({ href: '/wa/settings', label: 'Pengaturan WA', icon: Settings });
   if (can('wa.connect')) waSys.push({ href: '/wa/connect', label: 'Sambungkan Device', icon: QrCode });
   if (can('wa.templates')) waSys.push({ href: '/wa/templates', label: 'Template Pesan', icon: FileText });
   if (can('wa.logs')) waSys.push({ href: '/wa/logs', label: 'Log Pengiriman', icon: ScrollText });
