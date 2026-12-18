@@ -20,8 +20,16 @@ function buildGroups(user: any) {
   const groups: any[] = [];
   const perms = new Set(user.permissions || (user.role === 'super_admin' ? ALL_PERMS : []));
   const can = (k: string) => user.role === 'super_admin' || perms.has(k);
-  const isAdmin = can('users.view');
-  const isTech = can('customers.register') || can('topologi.manage') || can('remote.customer');
+
+  // Khusus super admin di tenant 'default': panel kontrol SaaS saja
+  if (user?.role === 'super_admin' && user?.tenantSlug === 'default') {
+    groups.push({ label: 'SaaS', items: [
+      { href: '/tenants', label: 'Tenant & Infrastruktur', icon: Building2, active: (p: string) => p === '/tenants' },
+    ]});
+    return groups;
+  }
+
+  // Tenant biasa (ISP)
   groups.push({ label: 'Menu', items: [
     { href: '/dashboard', label: 'Dashboard', icon: Gauge, active: (p: string) => p === '/dashboard' },
   ]});
@@ -48,9 +56,6 @@ function buildGroups(user: any) {
   if (can('topologi.view')) pengaturan.push({ href: '/topologi', label: 'Topologi ODP', icon: MapPin });
   if (can('olt.view')) pengaturan.push({ href: '/olt', label: 'OLT', icon: Cable });
   if (pengaturan.length) groups.push({ label: 'Pengaturan', items: pengaturan });
-  if (user?.role === 'super_admin' && user?.tenantSlug === 'default') {
-    groups.push({ label: 'SaaS', items: [{ href: '/tenants', label: 'Tenant', icon: Building2 }] });
-  }
   const waSys: any[] = [];
   if (can('wa.connect')) waSys.push({ href: '/wa/connect', label: 'Sambungkan Device', icon: QrCode });
   if (can('wa.templates')) waSys.push({ href: '/wa/templates', label: 'Template Pesan', icon: FileText });
