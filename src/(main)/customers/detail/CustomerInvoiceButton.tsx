@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react'; import { toast } from 'sonner';
 import { ReceiptText } from 'lucide-react';
 import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
@@ -17,7 +18,7 @@ export default function CustomerInvoiceButton({ row }: any) {
   const [periode, setPeriode] = React.useState(thisMonth());
   const [batas, setBatas] = React.useState(todayPlus(14));
   React.useEffect(() => {
-    fetch('/api/me', { credentials: 'same-origin' })
+    apiFetch('/api/me', { credentials: 'same-origin' })
       .then(r => r.json())
       .then(j => setCan((j?.permissions || []).includes('invoices.mass') || j?.user?.role === 'super_admin'))
       .catch(() => {});
@@ -27,7 +28,7 @@ export default function CustomerInvoiceButton({ row }: any) {
   async function submit() {
     setBusy(true);
     try {
-      const res = await fetch('/api/inv_mass_generate', {
+      const res = await apiFetch('/api/inv_mass_generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ customer_id: row.id, periode, batas_bayar: batas, scope: 'semua', wa: 0 }),

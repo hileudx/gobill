@@ -1,3 +1,4 @@
+import { apiFetch } from '@/lib/client/api';
 import { useState } from 'react';
 import { useRouter } from '@/lib/router';
 import { toast } from 'sonner';
@@ -16,7 +17,7 @@ export default function LoginForm({ appName, appLogo }: { appName: string; appLo
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      const res = await apiFetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) { toast.error(data.message || 'Login gagal'); return; }
       toast.success('Berhasil masuk');

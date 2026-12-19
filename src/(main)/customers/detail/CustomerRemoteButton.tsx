@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { toast } from 'sonner';
 import { MonitorSmartphone } from 'lucide-react';
@@ -10,7 +11,7 @@ export default function CustomerRemoteButton({ row }: any) {
     if (row.status_koneksi !== 'online') { toast.warning('Pelanggan sedang offline — remote tidak tersedia.'); return; }
     setPendingRemote(true);
     try {
-      const res = await fetch('/api/remote_customer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customer_id: row.id }) });
+      const res = await apiFetch('/api/remote_customer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customer_id: row.id }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || d.success === false) { toast.error(d.message || 'Gagal remote'); }
       else { toast.success(d.message); if (d.url) window.open(d.url, '_blank'); }

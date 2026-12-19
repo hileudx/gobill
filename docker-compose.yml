@@ -5,10 +5,9 @@ services:
     container_name: gobill
     restart: unless-stopped
     env_file: .env
-    # ponytail: bind ke localhost — akses publik lewat Cloudflare Tunnel
-    # (cloudflared -> http://127.0.0.1:3000). Hapus 127.0.0.1 bila perlu LAN langsung.
+    # Bind ke semua interface agar dapat diakses cloudflared lewat IP LAN host.
     ports:
-      - "127.0.0.1:3000:3000"
+      - "3000:3000"
     volumes:
       - ./data:/app/data
     healthcheck:

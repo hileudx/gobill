@@ -5,6 +5,7 @@ import './globals.css';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
 import { ThemeProvider } from '@/lib/theme';
+import { probeSession } from '@/lib/client/api';
 import AuthLayout from './layouts/AuthLayout';
 import MainLayout from './layouts/MainLayout';
 import LoginPage from './(auth)/login/page';
@@ -32,11 +33,27 @@ import WaLogsPage from './(main)/wa/logs/page';
 // ponytail: root "/" me-redirect ke /login (perilaku lama app/page.tsx memeriksa /api/me lalu replace.
 // Di Vite tidak ada server page; MainLayout/LoginPage sudah menangani redirect berdasarkan sesi.)
 function RootRedirect() {
+  const [err, setErr] = React.useState('');
+  const [retryKey, setRetryKey] = React.useState(0);
   React.useEffect(() => {
-    fetch('/api/me', { credentials: 'same-origin' })
-      .then(async (r) => { const d = await r.json().catch(() => ({})); window.location.replace(d && d.success ? '/dashboard' : '/login'); })
-      .catch(() => window.location.replace('/login'));
-  }, []);
+    let active = true;
+    setErr('');
+    probeSession().then((probe) => {
+      if (!active) return;
+      if (probe.status === 'authenticated') { window.location.replace('/dashboard'); return; }
+      if (probe.status === 'unauthenticated') { window.location.replace('/login'); return; }
+      setErr(probe.message || 'Server sibuk, silakan coba lagi.');
+    });
+    return () => { active = false; };
+  }, [retryKey]);
+  if (err) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-4 text-center text-sm text-muted-foreground">
+        <p>{err}</p>
+        <button className="rounded-md border px-3 py-1.5 text-foreground hover:bg-muted" onClick={() => setRetryKey((k) => k + 1)}>Coba lagi</button>
+      </div>
+    );
+  }
   return <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">Memuat…</div>;
 }
 

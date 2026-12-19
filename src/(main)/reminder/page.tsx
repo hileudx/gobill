@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { rupiah } from '@/lib/client/format';
@@ -12,7 +13,7 @@ function Inner(){
   const [d,setD]=React.useState<any>(null); const [err,setErr]=React.useState('');
   const key=hari+'|'+periode;
   React.useEffect(()=>{ const qs=new URLSearchParams(); if(hari)qs.set('hari',hari); if(periode)qs.set('periode',periode);
-    fetch('/api/reminder/data?'+qs.toString(),{credentials:'same-origin'}).then(async r=>{ const j=await r.json().catch(()=>({})); if(r.status===401){window.location.replace('/login');return;} if(r.status===403){window.location.replace('/dashboard');return;} if(!j.success){setErr(j.message||'Gagal memuat data.');return;} setD(j); }).catch(()=>setErr('Tidak dapat menghubungi server.')); },[key]);
+    apiFetch('/api/reminder/data?'+qs.toString(),{credentials:'same-origin'}).then(async r=>{ const j=await r.json().catch(()=>({})); if(r.status===401){window.location.replace('/login');return;} if(r.status===403){window.location.replace('/dashboard');return;} if(!j.success){setErr(j.message||'Gagal memuat data.');return;} setD(j); }).catch(()=>setErr('Tidak dapat menghubungi server.')); },[key]);
   const rows=d?.rows||[];
   return (<div className="stagger space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">WhatsApp</p><h1 className="text-xl font-semibold sm:text-2xl">Reminder WA</h1><p className="text-sm text-muted-foreground">Jatuh tempo {d?.hariTanggal||'…'} (H-{d?.hari??hari}) — {rows.length} tagihan{d?.periode?', periode '+d.periode:''}.</p></div>
   {err?<p className="text-sm text-destructive">{err}</p>:null}

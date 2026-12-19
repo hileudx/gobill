@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { toast } from 'sonner';
 import { RotateCcw } from 'lucide-react';
@@ -13,7 +14,7 @@ export default function Page() {
   const [pending, setPending] = React.useState<number | null>(null);
 
   const load = React.useCallback(() => {
-    fetch('/api/wa/logs/data', { credentials: 'same-origin' }).then(async r => {
+    apiFetch('/api/wa/logs/data', { credentials: 'same-origin' }).then(async r => {
       const j = await r.json().catch(() => ({}));
       if (r.status === 401) { window.location.replace('/login'); return; }
       if (r.status === 403) { window.location.replace('/dashboard'); return; }
@@ -27,7 +28,7 @@ export default function Page() {
     if (pending !== null) return;
     setPending(r.id);
     try {
-      const res = await fetch('/api/wa/logs/resend', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id }) });
+      const res = await apiFetch('/api/wa/logs/resend', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok || j.success === false) { toast.error(j.message || 'Gagal kirim ulang.'); }
       else { toast.success(j.message || 'Pesan terkirim ulang.'); load(); }

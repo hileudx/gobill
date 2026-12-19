@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { useSearchParams } from 'react-router-dom';
@@ -14,7 +15,7 @@ function Inner(){
   const [data,setData]=React.useState<any>(null); const [err,setErr]=React.useState('');
   const key=[status,koneksi,kata,sp?.get('page')||''].join('|');
   React.useEffect(()=>{ const qs=new URLSearchParams(); if(status)qs.set('status',status); if(koneksi)qs.set('koneksi',koneksi); if(kata)qs.set('q',kata); const pg=sp?.get('page'); if(pg)qs.set('page',pg);
-    fetch('/api/customers?'+qs.toString(),{credentials:'same-origin'}).then(async r=>{ const j=await r.json().catch(()=>({})); if(r.status===401){window.location.replace('/login');return;} if(!j.success){setErr(j.message||'Gagal memuat data.');return;} setData(j); }).catch(()=>setErr('Tidak dapat menghubungi server.')); },[key]);
+    apiFetch('/api/customers?'+qs.toString(),{credentials:'same-origin'}).then(async r=>{ const j=await r.json().catch(()=>({})); if(r.status===401){window.location.replace('/login');return;} if(!j.success){setErr(j.message||'Gagal memuat data.');return;} setData(j); }).catch(()=>setErr('Tidak dapat menghubungi server.')); },[key]);
   const rows=data?.rows||[], total=data?.total||0, page=data?.page||1, perPage=data?.perPage||25;
   const filterLabel=[status?`Status: ${status}`:'',koneksi?`Koneksi: ${koneksi}`:'',kata?`Cari: "${kata}"`:''].filter(Boolean).join(' • ');
   const title=status==='isolir'?'Pelanggan Isolir':status==='aktif'?'Pelanggan Aktif':'Semua Pelanggan';

@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
 import { CheckCircle2, Send, Printer } from 'lucide-react';
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,7 @@ export default function InvoiceActions({row,canAdmin,canWa}:any){
  const paid=['paid','lunas'].includes(row.status);
  const [payOpen,setPayOpen]=React.useState(false); const [metode,setMetode]=React.useState('');
  const rp0=(n:any)=>'Rp '+Number(n||0).toLocaleString('id-ID');
- async function act(key:string,url:string,body:any){ setB(key); try{ const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return;} toast.success(d.message||'OK'); refreshPage(); }catch{toast.error('Gagal')} finally{setB('');} }
+ async function act(key:string,url:string,body:any){ setB(key); try{ const r=await apiFetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return;} toast.success(d.message||'OK'); refreshPage(); }catch{toast.error('Gagal')} finally{setB('');} }
  const esc=(v:any)=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
  function printKw(){
   const w=window.open('','_blank'); if(!w) return;

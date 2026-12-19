@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { toast } from 'sonner';
 import { useRouter } from '@/lib/router';
@@ -42,7 +43,7 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
         fd.append('package_id', String(form.package_id || ''));
         fd.append('status', form.status || 'aktif');
         fd.append('foto_rumah', fotoBaru);
-        const res = await fetch('/api/customers', { method: 'POST', body: fd });
+        const res = await apiFetch('/api/customers', { method: 'POST', body: fd });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.success === false) { toast.error(data.message || 'Gagal menyimpan'); return; }
         toast.success(data.message || 'Pelanggan berhasil diubah.');

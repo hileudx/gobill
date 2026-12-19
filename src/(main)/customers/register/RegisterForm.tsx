@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { useRouter } from '@/lib/router';
 import { toast } from 'sonner';
@@ -22,7 +23,7 @@ export default function RegisterForm({ packages, routers }: any){
   async function loadSecrets(rid:string){
     if(!rid){ setSecrets([]); return; }
     setLoadingSecrets(true);
-    try{ const r=await fetch(`/api/ppp_secrets?router_id=${rid}`); const d=await r.json().catch(()=>({}));
+    try{ const r=await apiFetch(`/api/ppp_secrets?router_id=${rid}`); const d=await r.json().catch(()=>({}));
       if(d.success) setSecrets(d.secrets||[]); else { toast.error(d.message||'Gagal ambil secret'); setSecrets([]); }
     }catch{ toast.error('Gagal konek server'); } finally{ setLoadingSecrets(false); }
   }
@@ -35,7 +36,7 @@ export default function RegisterForm({ packages, routers }: any){
     if (form.router_id) fd.append('router_id', String(form.router_id));
     fd.append('package_id', String(form.package_id||''));
     if (foto) fd.append('foto_rumah', foto);
-    const res = await fetch('/api/customers', { method: 'POST', body: fd }).catch(() => null);
+    const res = await apiFetch('/api/customers', { method: 'POST', body: fd }).catch(() => null);
     const data = res ? await res.json().catch(() => ({})) : {};
     const ok = !!res?.ok;
     setBusy(false);

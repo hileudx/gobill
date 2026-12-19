@@ -292,8 +292,33 @@ type queueResult struct {
 	Skipped   bool   `json:"skipped,omitempty"`
 }
 
+var waQueueRunMu sync.Mutex
+
+const waQueueClaimLeaseMinutes = 10
+
+// claimWaQueueRow mengklaim satu baris secara atomik sebelum dikirim agar dua
+// proses (manual/cron atau instance berbeda) tidak mengirim pesan yang sama.
+// Baris berstatus 'sending' yang melewati masa lease (mis. proses mati) boleh
+// diambil ulang.
+func claimWaQueueRow(ctx context.Context, id int64) (bool, error) {
+	changes, err := txExecResult(ctx, [][]any{{
+		"UPDATE wa_queue SET status='sending', scheduled_at=datetime('now','localtime','+" + fmt.Sprint(waQueueClaimLeaseMinutes) + " minutes') WHERE id=? AND ((status='pending' AND (scheduled_at IS NULL OR scheduled_at <= datetime('now','localtime'))) OR (status='sending' AND scheduled_at IS NOT NULL AND scheduled_at <= datetime('now','localtime')))",
+		id,
+	}})
+	if err != nil {
+		return false, err
+	}
+	return len(changes) > 0 && changes[0] == 1, nil
+}
+
 func processWaQueue(ctx context.Context, force bool) (queueResult, error) {
 	r := queueResult{}
+	if !waQueueRunMu.TryLock() {
+		r.Message = "Proses antrean WA sedang berjalan."
+		r.Skipped = true
+		return r, nil
+	}
+	defer waQueueRunMu.Unlock()
 	if !waEnabled(ctx) {
 		r.Message = "WA gateway nonaktif."
 		r.Skipped = true
@@ -310,10 +335,11 @@ func processWaQueue(ctx context.Context, force bool) (queueResult, error) {
 	}
 	delay := int(toInt64(getSetting(ctx, "wa_delay_detik", "15")))
 	jitter := int(toInt64(getSetting(ctx, "wa_jitter_detik", "10")))
-	rows, err := queryAll(ctx, "SELECT * FROM wa_queue WHERE status='pending' AND (scheduled_at IS NULL OR scheduled_at <= datetime('now','localtime')) ORDER BY id ASC LIMIT ?", maxRun)
+	rows, err := queryAll(ctx, "SELECT * FROM wa_queue WHERE ((status='pending' AND (scheduled_at IS NULL OR scheduled_at <= datetime('now','localtime'))) OR (status='sending' AND scheduled_at IS NOT NULL AND scheduled_at <= datetime('now','localtime'))) ORDER BY id ASC LIMIT ?", maxRun)
 	if err != nil {
 		return r, err
 	}
+	processed := 0
 	for i, row := range rows {
 		if i > 0 {
 			wait := delay
@@ -331,6 +357,15 @@ func processWaQueue(ctx context.Context, force bool) (queueResult, error) {
 			}
 		}
 		id := toInt64(row["id"])
+		claimed, cerr := claimWaQueueRow(ctx, id)
+		if cerr != nil {
+			log.Printf("[wa] gagal klaim antrean %d: %v", id, cerr)
+			continue
+		}
+		if !claimed {
+			continue
+		}
+		processed++
 		phone := toStr(row["target"])
 		msg := toStr(row["pesan"])
 		tipe := toStr(row["tipe"])
@@ -339,21 +374,21 @@ func processWaQueue(ctx context.Context, force bool) (queueResult, error) {
 		att := toInt64(row["attempts"]) + 1
 		if res.OK {
 			r.Sent++
-			if _, err := queryExec(ctx, "UPDATE wa_queue SET status='sent',attempts=?,respon=?,sent_at=datetime('now','localtime') WHERE id=?", att, res.Message, id); err != nil {
+			if _, err := queryExec(ctx, "UPDATE wa_queue SET status='sent',attempts=?,respon=?,sent_at=datetime('now','localtime') WHERE id=? AND status='sending'", att, res.Message, id); err != nil {
 				log.Printf("[wa] gagal tandai terkirim (antrean %d): %v", id, err)
 			}
 		} else if att < 3 {
-			if _, err := queryExec(ctx, "UPDATE wa_queue SET attempts=?,respon=?,scheduled_at=datetime('now','localtime','+15 minutes') WHERE id=? AND status='pending'", att, res.Message, id); err != nil {
+			if _, err := queryExec(ctx, "UPDATE wa_queue SET status='pending',attempts=?,respon=?,scheduled_at=datetime('now','localtime','+15 minutes') WHERE id=? AND status='sending'", att, res.Message, id); err != nil {
 				log.Printf("[wa] gagal jadwal ulang antrean %d: %v", id, err)
 			}
 		} else {
 			r.Failed++
-			if _, err := queryExec(ctx, "UPDATE wa_queue SET status='failed',attempts=?,respon=? WHERE id=?", att, res.Message, id); err != nil {
+			if _, err := queryExec(ctx, "UPDATE wa_queue SET status='failed',attempts=?,respon=? WHERE id=? AND status='sending'", att, res.Message, id); err != nil {
 				log.Printf("[wa] gagal tandai gagal permanen (antrean %d): %v", id, err)
 			}
 		}
 	}
-	r.Processed = len(rows)
+	r.Processed = processed
 	r.OK = true
 	r.Message = fmt.Sprintf("WA: %d terkirim, %d gagal permanen.", r.Sent, r.Failed)
 	return r, nil
@@ -470,45 +505,128 @@ func syncCustomerConnections(ctx context.Context) (map[string]any, error) {
 	return map[string]any{"message": fmt.Sprintf("Sinkronisasi selesai: %d sesi aktif diperbarui.", updated), "updated": updated}, nil
 }
 
+type rosPppAPI interface {
+	comm(cmd string, params map[string]string, keys []string) ([]map[string]any, error)
+	talk(words []string) ([]map[string]any, error)
+}
+
+// disablePppSecretForIsolir hanya dianggap berhasil bila secret ditemukan dan
+// perintah disable di MikroTik sukses (tanpa error transport maupun !trap).
+func disablePppSecretForIsolir(api rosPppAPI, pppoe string) error {
+	pppoe = strings.TrimSpace(pppoe)
+	if pppoe == "" {
+		return fmt.Errorf("username PPPoE kosong")
+	}
+	sec, err := api.comm("/ppp/secret/print", map[string]string{"?name": pppoe}, []string{"?name"})
+	if err != nil {
+		return fmt.Errorf("cek secret: %w", err)
+	}
+	if e := rosTrap(sec); e != "" {
+		return fmt.Errorf("cek secret: %s", e)
+	}
+	sid := ""
+	for _, s := range sec {
+		if toStr(s["name"]) == pppoe {
+			sid = toStr(s[".id"])
+			break
+		}
+	}
+	if sid == "" {
+		return fmt.Errorf("secret PPPoE tidak ditemukan")
+	}
+	res, err := api.talk([]string{"/ppp/secret/set", "=.id=" + sid, "=disabled=yes"})
+	if err != nil {
+		return fmt.Errorf("disable secret: %w", err)
+	}
+	if e := rosTrap(res); e != "" {
+		return fmt.Errorf("disable secret: %s", e)
+	}
+	return nil
+}
+
+func kickPppActive(api rosPppAPI, pppoe string) error {
+	act, err := api.comm("/ppp/active/print", map[string]string{"?name": pppoe}, []string{"?name"})
+	if err != nil {
+		return fmt.Errorf("cek sesi aktif: %w", err)
+	}
+	if e := rosTrap(act); e != "" {
+		return fmt.Errorf("cek sesi aktif: %s", e)
+	}
+	for _, s := range act {
+		if toStr(s["name"]) != pppoe {
+			continue
+		}
+		sid := toStr(s[".id"])
+		if sid == "" {
+			continue
+		}
+		res, err := api.talk([]string{"/ppp/active/remove", "=.id=" + sid})
+		if err != nil {
+			return fmt.Errorf("putus sesi aktif: %w", err)
+		}
+		if e := rosTrap(res); e != "" {
+			return fmt.Errorf("putus sesi aktif: %s", e)
+		}
+	}
+	return nil
+}
+
 func autoIsolirInternal(ctx context.Context) (map[string]any, error) {
 	rows, err := queryAll(ctx, `SELECT c.id,c.pppoe_username,c.router_id,c.nama_pelanggan FROM customers c WHERE c.status='aktif' AND EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id=c.id AND i.status NOT IN ('paid','lunas') AND date(i.batas_bayar) < date('now','localtime'))`)
 	if err != nil {
 		return nil, err
 	}
-	count := 0
+	count, failed := 0, 0
 	byRouter := map[int64][]map[string]any{}
 	for _, r := range rows {
 		byRouter[toInt64(r["router_id"])] = append(byRouter[toInt64(r["router_id"])], r)
 	}
 	for rid, cs := range byRouter {
 		if rid == 0 {
+			failed += len(cs)
 			continue
 		}
-		raw, _ := queryOne(ctx, "SELECT * FROM routers WHERE id=?", rid)
+		raw, rerr := queryOne(ctx, "SELECT * FROM routers WHERE id=?", rid)
+		if rerr != nil {
+			log.Printf("[auto-isolir] gagal memuat router %d: %v", rid, rerr)
+			failed += len(cs)
+			continue
+		}
 		if raw == nil {
+			failed += len(cs)
 			continue
 		}
 		api := routerROS(decryptRouter(raw), 5*time.Second)
 		if !api.connect() {
+			log.Printf("[auto-isolir] gagal konek ke router %d (%s)", rid, toStr(raw["ip_address"]))
+			failed += len(cs)
 			continue
 		}
 		for _, c := range cs {
-			sec, _ := api.comm("/ppp/secret/print", map[string]string{"?name": toStr(c["pppoe_username"])}, []string{"?name"})
-			for _, s := range sec {
-				if sid := toStr(s[".id"]); sid != "" {
-					_, _ = api.talk([]string{"/ppp/secret/set", "=.id=" + sid, "=disabled=yes"})
-				}
+			cid := toInt64(c["id"])
+			pppoe := strings.TrimSpace(toStr(c["pppoe_username"]))
+			if err := disablePppSecretForIsolir(api, pppoe); err != nil {
+				log.Printf("[auto-isolir] pelanggan %d (%s) gagal diisolir: %v", cid, pppoe, err)
+				failed++
+				continue
 			}
-			act, _ := api.comm("/ppp/active/print", map[string]string{"?name": toStr(c["pppoe_username"])}, []string{"?name"})
-			for _, s := range act {
-				_, _ = api.talk([]string{"/ppp/active/remove", "=.id=" + toStr(s[".id"])})
+			if err := kickPppActive(api, pppoe); err != nil {
+				log.Printf("[auto-isolir] pelanggan %d (%s) gagal memutus sesi aktif: %v", cid, pppoe, err)
 			}
-			_, _ = queryExec(ctx, "UPDATE customers SET status='isolir' WHERE id=?", toInt64(c["id"]))
+			if _, err := queryExec(ctx, "UPDATE customers SET status='isolir' WHERE id=?", cid); err != nil {
+				log.Printf("[auto-isolir] gagal update status pelanggan %d: %v", cid, err)
+				failed++
+				continue
+			}
 			count++
 		}
 		api.disconnect()
 	}
-	return map[string]any{"message": fmt.Sprintf("Auto-isolir: %d pelanggan diisolir.", count), "count": count}, nil
+	msg := fmt.Sprintf("Auto-isolir: %d pelanggan diisolir.", count)
+	if failed > 0 {
+		msg += fmt.Sprintf(" %d pelanggan gagal/lewati.", failed)
+	}
+	return map[string]any{"message": msg, "count": count, "failed": failed}, nil
 }
 
 // ---------- Remote NAT ----------

@@ -1,3 +1,4 @@
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { toast } from 'sonner';
 import { useRouter } from '@/lib/router';
@@ -6,7 +7,7 @@ import { Loader2 } from 'lucide-react';
 import { refreshPage } from '@/lib/refresh';
 
 export async function apiPost(url: string, body: any) {
-  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const res = await apiFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, status: res.status, data };
 }

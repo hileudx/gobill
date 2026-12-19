@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"; import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch"; import { Loader2 } from 'lucide-react';
@@ -7,8 +8,8 @@ export default function WaSettingsForm({cfg}:any){
  const router = useRouter(); const [b,setB]=React.useState(false); const [test,setTest]=React.useState('');
  const [f,setF]=React.useState({ wa_gateway_mode:'gowa', wa_enabled:!!cfg.enabled, wa_api_url:cfg.url||'', wa_api_token:cfg.token||'', wa_device_id:cfg.device||'', wa_delay_detik:String(cfg.delay??15), wa_jitter_detik:String(cfg.jitter??10), wa_max_per_run:String(cfg.maxrun??20), wa_jam_mulai:cfg.mulai||'07:00', wa_jam_selesai:cfg.selesai||'21:00', wa_public_base:cfg.public_base||'', wa_kwitansi_image:!!cfg.img });
  const set=(k:string,v:any)=>setF((s:any)=>({...s,[k]:v}));
- async function submit(e:any){ e.preventDefault(); setB(true); try{ const r=await fetch('/api/wa_settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return;} toast.success(d.message||'Pengaturan disimpan'); refreshPage(); }catch{toast.error('Gagal')} finally{setB(false);} }
- async function sendTest(){ if(!test.trim()){toast.error('Isi nomor tujuan tes.');return;} try{ const r=await fetch('/api/wa_settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'test',test_target:test})}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Tes gagal');return;} toast.success(d.message||'Terkirim'); }catch{toast.error('Gagal')} }
+ async function submit(e:any){ e.preventDefault(); setB(true); try{ const r=await apiFetch('/api/wa_settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return;} toast.success(d.message||'Pengaturan disimpan'); refreshPage(); }catch{toast.error('Gagal')} finally{setB(false);} }
+ async function sendTest(){ if(!test.trim()){toast.error('Isi nomor tujuan tes.');return;} try{ const r=await apiFetch('/api/wa_settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'test',test_target:test})}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Tes gagal');return;} toast.success(d.message||'Terkirim'); }catch{toast.error('Gagal')} }
  return (<div className="space-y-4">
  <Card><CardHeader><CardTitle>Konfigurasi Gateway</CardTitle></CardHeader><CardContent><form onSubmit={submit} className="space-y-4">
  <div className="space-y-1.5"><Label>Gateway WhatsApp Aktif</Label><div className="flex h-9 items-center"><Switch checked={f.wa_enabled} onCheckedChange={v=>set('wa_enabled',v)}/></div></div>

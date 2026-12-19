@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { rupiah } from '@/lib/client/format';
@@ -8,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 function Inner(){
   const sp = useSearchParams()[0]; const [d,setD]=React.useState<any>(null); const [err,setErr]=React.useState('');
   const key=(sp?.toString()||'');
-  React.useEffect(()=>{ fetch('/api/invoices/massdata?'+(sp?.toString()||''),{credentials:'same-origin'}).then(async r=>{ const j=await r.json().catch(()=>({})); if(r.status===401){window.location.replace('/login');return;} if(r.status===403){window.location.replace('/dashboard');return;} if(!j.success){setErr(j.message||'Gagal memuat data.');return;} setD(j); }).catch(()=>setErr('Tidak dapat menghubungi server.')); },[key]);
+  React.useEffect(()=>{ apiFetch('/api/invoices/massdata?'+(sp?.toString()||''),{credentials:'same-origin'}).then(async r=>{ const j=await r.json().catch(()=>({})); if(r.status===401){window.location.replace('/login');return;} if(r.status===403){window.location.replace('/dashboard');return;} if(!j.success){setErr(j.message||'Gagal memuat data.');return;} setD(j); }).catch(()=>setErr('Tidak dapat menghubungi server.')); },[key]);
   const belum=d?.belum||[];
   return (<div className="stagger space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Keuangan</p><h1 className="text-xl font-semibold sm:text-2xl">Buat tagihan</h1><p className="text-sm text-muted-foreground">Buat tagihan untuk pelanggan yang belum memiliki tagihan pada periode terpilih.</p></div>
   {err?<p className="text-sm text-destructive">{err}</p>:!d?<p className="text-sm text-muted-foreground">Memuat…</p>:(<>

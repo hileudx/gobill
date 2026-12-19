@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -149,7 +150,18 @@ func saveLogoLocal(buf []byte, ext string) (string, error) {
 	}
 	return "/assets/img/" + base, nil
 }
-func saveUpload(key string, buf []byte, ct string) (string, error) {
+func saveUpload(key string, buf []byte) (string, error) {
+	actual := detectImageExt(buf)
+	if actual == "" {
+		return "", fmt.Errorf("isi file bukan gambar yang valid")
+	}
+	if normalizeImageExt(path.Ext(key)) != actual {
+		return "", fmt.Errorf("ekstensi file tidak sesuai isi")
+	}
+	ct := imageContentType(actual)
+	if ct == "" {
+		return "", fmt.Errorf("tipe file tidak diizinkan")
+	}
 	if useR2() {
 		return putFileR2(key, buf, ct)
 	}
@@ -204,17 +216,35 @@ func deleteUpload(ref string) {
 	}
 }
 
+// assetContentType mengembalikan MIME yang aman berdasarkan ekstensi file.
+// Hanya gambar raster yang boleh disajikan inline; tipe lain dipaksa unduhan.
+func assetContentType(name string) (string, bool) {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".png":
+		return "image/png", true
+	case ".jpg", ".jpeg":
+		return "image/jpeg", true
+	case ".gif":
+		return "image/gif", true
+	case ".webp":
+		return "image/webp", true
+	}
+	return "application/octet-stream", false
+}
+
 func assetsImgHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		name := path.Base(strings.TrimPrefix(r.URL.Path, "/assets/img/"))
 		if name == "" || name == "." || name == "/" || strings.Contains(name, "..") {
 			http.NotFound(w, r)
 			return
 		}
-		mimeByExt := map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".pdf": "application/pdf"}
-		mime := mimeByExt[strings.ToLower(path.Ext(name))]
-		if mime == "" {
-			mime = "application/octet-stream"
+		mimeType, inline := assetContentType(name)
+		if !inline {
+			if cd := mime.FormatMediaType("attachment", map[string]string{"filename": name}); cd != "" {
+				w.Header().Set("Content-Disposition", cd)
+			}
 		}
 		// Logo aplikasi selalu lokal (permintaan user) -> lewati R2.
 		isLogo := strings.HasPrefix(name, "app-logo.")
@@ -222,15 +252,12 @@ func assetsImgHandler() http.Handler {
 		if useR2() && !isLogo {
 			for _, prefix := range []string{"app/", "rumah/", ""} {
 				key := prefix + name
-				if b, ct, ok := getFileR2(key); ok {
+				if b, _, ok := getFileR2(key); ok {
 					if pub := r2PublicUrl(key); pub != "" {
 						http.Redirect(w, r, pub, http.StatusFound)
 						return
 					}
-					if mime == "application/octet-stream" && ct != "" {
-						mime = ct
-					}
-					w.Header().Set("Content-Type", mime)
+					w.Header().Set("Content-Type", mimeType)
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 					_, _ = w.Write(b)
 					return
@@ -240,6 +267,7 @@ func assetsImgHandler() http.Handler {
 		for _, d := range []string{uploadDir(), filepath.Join(cwd(), "public", "assets", "img")} {
 			full := filepath.Join(d, name)
 			if fi, err := os.Stat(full); err == nil && !fi.IsDir() {
+				w.Header().Set("Content-Type", mimeType)
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 				http.ServeFile(w, r, full)
 				return

@@ -491,6 +491,7 @@ func initDb(ctx context.Context) error {
 		}
 		_, _ = queryExec(ctx, "ALTER TABLE customers ADD COLUMN IF NOT EXISTS foto_rumah TEXT")
 		_, _ = queryExec(ctx, "ALTER TABLE payments ADD COLUMN IF NOT EXISTS metode TEXT DEFAULT ''")
+		_, _ = queryExec(ctx, "ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version BIGINT NOT NULL DEFAULT 0")
 		_, _ = queryExec(ctx, "CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_customer_periode ON invoices(customer_id, periode_bulan)")
 		for k, v := range defaultSettings {
 			_, _ = queryExec(ctx, "INSERT INTO settings (kunci,nilai) VALUES (?,?) ON CONFLICT(kunci) DO NOTHING", k, v)
@@ -501,7 +502,8 @@ func initDb(ctx context.Context) error {
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS users (
 	      id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL,
-	      name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'super_admin' CHECK(role IN ('super_admin','admin','teknisi')), permissions TEXT NOT NULL DEFAULT ''
+	      name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'super_admin' CHECK(role IN ('super_admin','admin','teknisi')), permissions TEXT NOT NULL DEFAULT '',
+	      session_version INTEGER NOT NULL DEFAULT 0
 	    )`,
 		`CREATE TABLE IF NOT EXISTS routers (
 	      id INTEGER PRIMARY KEY AUTOINCREMENT, lokasi_site TEXT, ip_address TEXT NOT NULL, api_username TEXT NOT NULL,
@@ -558,6 +560,7 @@ func initDb(ctx context.Context) error {
 			return err
 		}
 		_, _ = tursoQueryExec(ctx, "ALTER TABLE users ADD COLUMN permissions TEXT NOT NULL DEFAULT ''")
+		_, _ = tursoQueryExec(ctx, "ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0")
 		// ponytail: rebuild tabel agar CHECK menerima role 'admin'.
 		// Turso/libSQL = SQLite, jadi RENAME + CREATE + INSERT SELECT aman.
 		// Upgrade path: tidak ada (cek schema sekali per boot, murah).
@@ -571,8 +574,8 @@ func initDb(ctx context.Context) error {
 				// Buat tabel baru, salin, drop lama, rename baru.
 				_, _ = tursoQueryExec(ctx, "PRAGMA foreign_keys=OFF")
 				_ = tursoSeq(ctx, []string{
-					"CREATE TABLE users_new (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'super_admin' CHECK(role IN ('super_admin','admin','teknisi')), permissions TEXT NOT NULL DEFAULT '')",
-					"INSERT INTO users_new (id,username,password,name,role,permissions) SELECT id,username,password,name,role,COALESCE(permissions,'') FROM users",
+					"CREATE TABLE users_new (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'super_admin' CHECK(role IN ('super_admin','admin','teknisi')), permissions TEXT NOT NULL DEFAULT '', session_version INTEGER NOT NULL DEFAULT 0)",
+					"INSERT INTO users_new (id,username,password,name,role,permissions,session_version) SELECT id,username,password,name,role,COALESCE(permissions,''),COALESCE(session_version,0) FROM users",
 					"DROP TABLE users",
 					"ALTER TABLE users_new RENAME TO users",
 					"PRAGMA foreign_keys=ON",
@@ -599,6 +602,7 @@ func initDb(ctx context.Context) error {
 			}
 		}
 		_, _ = sqlite.ExecContext(ctx, "ALTER TABLE users ADD COLUMN permissions TEXT NOT NULL DEFAULT ''")
+		_, _ = sqlite.ExecContext(ctx, "ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0")
 		// ponytail: rebuild tabel agar CHECK menerima role 'admin' (sama seperti jalur Turso).
 		{
 			ddl := ""
@@ -609,8 +613,8 @@ func initDb(ctx context.Context) error {
 				// ponytail: jangan RENAME users (SQLite menulis ulang FK tabel lain ke nama lama).
 				_, _ = sqlite.ExecContext(ctx, "PRAGMA foreign_keys=OFF")
 				stmts2 := []string{
-					"CREATE TABLE users_new (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'super_admin' CHECK(role IN ('super_admin','admin','teknisi')), permissions TEXT NOT NULL DEFAULT '')",
-					"INSERT INTO users_new (id,username,password,name,role,permissions) SELECT id,username,password,name,role,COALESCE(permissions,'') FROM users",
+					"CREATE TABLE users_new (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'super_admin' CHECK(role IN ('super_admin','admin','teknisi')), permissions TEXT NOT NULL DEFAULT '', session_version INTEGER NOT NULL DEFAULT 0)",
+					"INSERT INTO users_new (id,username,password,name,role,permissions,session_version) SELECT id,username,password,name,role,COALESCE(permissions,''),COALESCE(session_version,0) FROM users",
 					"DROP TABLE users",
 					"ALTER TABLE users_new RENAME TO users",
 					"PRAGMA foreign_keys=ON",

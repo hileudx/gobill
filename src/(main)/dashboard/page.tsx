@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { UserCheck, UserX, Wifi, WifiOff, ArrowRight } from 'lucide-react';
@@ -8,7 +9,7 @@ export default function DashboardPage() {
   const [d, setD] = React.useState<any>(null);
   const [err, setErr] = React.useState('');
   React.useEffect(() => {
-    fetch('/api/dashboard', { credentials: 'same-origin' }).then(async (r) => {
+    apiFetch('/api/dashboard', { credentials: 'same-origin' }).then(async (r) => {
       const j = await r.json().catch(() => ({}));
       if (r.status === 401) { window.location.replace('/login'); return; }
       if (!j.success) { setErr(j.message || 'Gagal memuat dashboard.'); return; }

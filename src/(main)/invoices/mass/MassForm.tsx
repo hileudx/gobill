@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"; import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"; import { Switch } from "@/components/ui/switch"; import { Loader2 } from 'lucide-react';
@@ -6,8 +7,8 @@ import { refreshPage } from '@/lib/refresh';
 export default function MassForm({periode,batas,scope,opts,tglDefault,waOn,count}:any){
  const router = useRouter(); const [b,setB]=React.useState(false); const [due,setDue]=React.useState(false);
  const [f,setF]=React.useState({periode,batas_bayar:batas,scope,wa:waOn?1:0}); const [tgl,setTgl]=React.useState(String(tglDefault));
- async function submit(e:any){ e.preventDefault(); setB(true); try{ const r=await fetch('/api/inv_mass_generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return;} toast.success(d.message||'OK'); refreshPage(); }catch{toast.error('Gagal')} finally{setB(false);} }
- async function saveDue(){ setDue(true); try{ const r=await fetch('/api/inv_mass_default_due',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({batas_tgl:Number(tgl),periode:f.periode})}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return;} toast.success(d.message||'OK'); refreshPage(); }catch{toast.error('Gagal')} finally{setDue(false);} }
+ async function submit(e:any){ e.preventDefault(); setB(true); try{ const r=await apiFetch('/api/inv_mass_generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return;} toast.success(d.message||'OK'); refreshPage(); }catch{toast.error('Gagal')} finally{setB(false);} }
+ async function saveDue(){ setDue(true); try{ const r=await apiFetch('/api/inv_mass_default_due',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({batas_tgl:Number(tgl),periode:f.periode})}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return;} toast.success(d.message||'OK'); refreshPage(); }catch{toast.error('Gagal')} finally{setDue(false);} }
  return (<div className="space-y-4">
  <Card><CardHeader><CardTitle>Buat tagihan ({count} pelanggan)</CardTitle></CardHeader><CardContent><form onSubmit={submit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
  <div className="space-y-1.5"><Label>Periode</Label><Select value={f.periode} onValueChange={v=>setF((s:any)=>({...s,periode:v}))}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{opts.map((o:string)=><SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent></Select></div>

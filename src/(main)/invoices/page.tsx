@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { rupiah } from '@/lib/client/format';
@@ -18,9 +19,9 @@ function Inner(){
   const [qInput,setQInput]=React.useState(q); const [periodeInput,setPeriodeInput]=React.useState(periode);
   const key=filter+'|'+page+'|'+q+'|'+periode;
   React.useEffect(()=>{ setQInput(q); setPeriodeInput(periode); },[q,periode]);
-  React.useEffect(()=>{ fetch('/api/me',{credentials:'same-origin'}).then(r=>r.json()).then((j:any)=>{const perms=j?.permissions||[]; setCanAdmin(perms.includes('invoices.pay')); setCanWa(perms.includes('wa.send')||j?.user?.role==='super_admin');}).catch(()=>{});
+  React.useEffect(()=>{ apiFetch('/api/me',{credentials:'same-origin'}).then(r=>r.json()).then((j:any)=>{const perms=j?.permissions||[]; setCanAdmin(perms.includes('invoices.pay')); setCanWa(perms.includes('wa.send')||j?.user?.role==='super_admin');}).catch(()=>{});
     const qs=new URLSearchParams(); qs.set('page',String(page)); if(filter)qs.set('filter',filter); if(q)qs.set('q',q); if(periode)qs.set('periode',periode);
-    fetch('/api/invoices/data?'+qs.toString(),{credentials:'same-origin'}).then(async r=>{ const j=await r.json().catch(()=>({})); if(r.status===401){window.location.replace('/login');return;} if(!j.success){setErr(j.message||'Gagal memuat data.');return;} setD(j); }).catch(()=>setErr('Tidak dapat menghubungi server.')); },[key]);
+    apiFetch('/api/invoices/data?'+qs.toString(),{credentials:'same-origin'}).then(async r=>{ const j=await r.json().catch(()=>({})); if(r.status===401){window.location.replace('/login');return;} if(!j.success){setErr(j.message||'Gagal memuat data.');return;} setD(j); }).catch(()=>setErr('Tidak dapat menghubungi server.')); },[key]);
   const rows=d?.rows||[], total=d?.total||0, perPage=d?.perPage||25, cur=d?.page||page, totalHariIni=d?.totalHariIni??null, summary=d?.summary||null, periodes=d?.periodes||[];
   const filterLabel={berjalan:'Tagihan Berjalan',lunas:'Tagihan Lunas',nunggak:'Tagihan Nunggak'}[filter]||'Semua Tagihan';
   return (<div className="stagger space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Keuangan</p><h1 className="text-xl font-semibold sm:text-2xl">{filterLabel}</h1><p className="text-sm text-muted-foreground">{total} tagihan — pilih kategori lewat menu sidebar.</p></div>

@@ -7,8 +7,10 @@ import (
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -149,7 +151,11 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 	ct := r.Header.Get("Content-Type")
 	var username, password string
 	if strings.Contains(ct, "application/x-www-form-urlencoded") || strings.Contains(ct, "multipart/form-data") {
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		_ = r.ParseMultipartForm(1 << 20)
+		if r.MultipartForm != nil {
+			defer r.MultipartForm.RemoveAll()
+		}
 		username = r.FormValue("username")
 		password = r.FormValue("password")
 	} else {
@@ -181,7 +187,13 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clearAttempts(ipKey, userKey)
-	u := SessionUser{ID: toInt64(row["id"]), Username: toStr(row["username"]), Name: toStr(row["name"]), Role: toStr(row["role"])}
+	u := SessionUser{
+		ID:             toInt64(row["id"]),
+		Username:       toStr(row["username"]),
+		Name:           toStr(row["name"]),
+		Role:           toStr(row["role"]),
+		SessionVersion: toInt64(row["session_version"]),
+	}
 	setSessionCookie(w, r, u)
 	if acceptsHTML(r) {
 		http.Redirect(w, r, "/dashboard", http.StatusFound)
@@ -191,6 +203,18 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleLogout(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if u := getCurrentUser(r); u != nil {
+		// Naikkan versi sesi hanya bila token masih cocok dengan versi di DB;
+		// token lama yang sudah dicabut tidak bisa mencabut sesi baru.
+		if _, err := queryExec(ctx, "UPDATE users SET session_version=COALESCE(session_version,0)+1 WHERE id=? AND COALESCE(session_version,0)=?", u.ID, u.SessionVersion); err != nil {
+			log.Printf("[auth] gagal mencabut sesi logout user %d: %v", u.ID, err)
+			// Jangan hapus cookie/klaim sukses bila pencabutan token di server gagal;
+			// UI akan menampilkan error dan pengguna bisa mencoba lagi.
+			fail(w, 500, "Gagal logout. Silakan coba lagi.")
+			return
+		}
+	}
 	clearSessionCookie(w)
 	if r.Method == http.MethodGet || acceptsHTML(r) {
 		http.Redirect(w, r, "/login", http.StatusFound)
@@ -201,17 +225,45 @@ func handleLogout(w http.ResponseWriter, r *http.Request) {
 
 // ---------- multipart helpers ----------
 
+const (
+	maxImageUploadBytes  = 5 << 20
+	maxCustomerFormBytes = maxImageUploadBytes + (1 << 20)
+)
+
+var (
+	errImageFormat   = errors.New("Format foto rumah tidak valid (PNG/JPG/GIF/WebP).")
+	errImageTooLarge = errors.New("Ukuran foto rumah maks 5 MB.")
+)
+
 func extOf(name string) string {
 	e := strings.ToLower(path.Ext(name))
 	return strings.TrimPrefix(e, ".")
 }
 
-func isImageExt(e string) bool {
-	switch e {
-	case "png", "jpg", "jpeg", "gif", "webp":
-		return true
+func normalizeImageExt(e string) string {
+	e = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(e)), ".")
+	if e == "jpeg" {
+		return "jpg"
 	}
-	return false
+	return e
+}
+
+func imageContentType(ext string) string {
+	switch normalizeImageExt(ext) {
+	case "png":
+		return "image/png"
+	case "jpg":
+		return "image/jpeg"
+	case "gif":
+		return "image/gif"
+	case "webp":
+		return "image/webp"
+	}
+	return ""
+}
+
+func isImageExt(e string) bool {
+	return imageContentType(e) != ""
 }
 
 func readUpload(r *http.Request, field string) (multipart.File, *multipart.FileHeader, bool) {
@@ -222,33 +274,53 @@ func readUpload(r *http.Request, field string) (multipart.File, *multipart.FileH
 	return f, fh, true
 }
 
+func readImageUpload(r io.Reader, maxBytes int64) ([]byte, string, error) {
+	if maxBytes <= 0 {
+		maxBytes = maxImageUploadBytes
+	}
+	buf, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if int64(len(buf)) > maxBytes {
+		return nil, "", errImageTooLarge
+	}
+	ext := detectImageExt(buf)
+	if ext == "" {
+		return nil, "", errImageFormat
+	}
+	return buf, ext, nil
+}
+
 func savePhoto(r *http.Request, field string, maxMB int64) (string, string) {
 	// return url, errmsg
-	f, fh, ok := readUpload(r, field)
+	f, _, ok := readUpload(r, field)
 	if !ok {
 		return "", ""
 	}
 	defer f.Close()
-	ext := extOf(fh.Filename)
-	if ext == "jpeg" {
-		ext = "jpg"
-	}
-	if !isImageExt(ext) {
-		return "", "format"
-	}
-	if fh.Size > maxMB*1024*1024 {
-		return "", "size"
-	}
-	buf, err := io.ReadAll(f)
+	buf, ext, err := readImageUpload(f, maxMB*1024*1024)
 	if err != nil {
-		return "", "read"
+		switch {
+		case errors.Is(err, errImageFormat):
+			return "", "format"
+		case errors.Is(err, errImageTooLarge):
+			return "", "size"
+		default:
+			return "", "read"
+		}
 	}
-	key := fmt.Sprintf("rumah/rumah-%d-%s.%s", time.Now().UnixMilli(), hashKey(fmt.Sprint(time.Now().UnixNano()))[:8], ext)
-	urlSaved, err := saveUpload(key, buf, fh.Header.Get("Content-Type"))
+	urlSaved, err := saveCustomerPhoto(buf, ext)
 	if err != nil {
 		return "", "save:" + err.Error()
 	}
 	return urlSaved, ""
+}
+
+func saveCustomerPhoto(buf []byte, ext string) (string, error) {
+	ext = normalizeImageExt(ext)
+	key := fmt.Sprintf("rumah/rumah-%d-%s.%s", time.Now().UnixMilli(), hashKey(fmt.Sprint(time.Now().UnixNano()))[:8], ext)
+	return saveUpload(key, buf)
 }
 
 // ---------- Profile ----------
@@ -278,8 +350,16 @@ func handleProfilePassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Konfirmasi password baru tidak cocok.")
 		return
 	}
-	h, _ := bcrypt.GenerateFromPassword([]byte(np), 10)
-	_, _ = queryExec(ctx, "UPDATE users SET password=? WHERE id=?", string(h), u.ID)
+	h, herr := bcrypt.GenerateFromPassword([]byte(np), 10)
+	if herr != nil {
+		fail(w, 500, "Gagal memproses password.")
+		return
+	}
+	if _, err := queryExec(ctx, "UPDATE users SET password=?, session_version=COALESCE(session_version,0)+1 WHERE id=?", string(h), u.ID); err != nil {
+		fail(w, 500, "Gagal memperbarui password.")
+		return
+	}
+	refreshSessionCookieAfterUpdate(ctx, w, r, u.ID)
 	okJSON(w, "Password berhasil diperbarui.", nil)
 }
 
@@ -288,13 +368,13 @@ func handleProfileAppname(w http.ResponseWriter, r *http.Request) {
 	fail(w, 403, "Nama aplikasi dan logo bersifat tetap.")
 }
 func detectImageExt(b []byte) string {
-	if len(b) >= 4 && b[0] == 0x89 && b[1] == 'P' {
+	if len(b) >= 8 && string(b[:8]) == "\x89PNG\r\n\x1a\n" {
 		return "png"
 	}
-	if len(b) >= 3 && b[0] == 0xff && b[1] == 0xd8 {
+	if len(b) >= 3 && b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff {
 		return "jpg"
 	}
-	if len(b) >= 4 && string(b[:4]) == "GIF8" {
+	if len(b) >= 6 && (string(b[:6]) == "GIF87a" || string(b[:6]) == "GIF89a") {
 		return "gif"
 	}
 	if len(b) >= 12 && string(b[:4]) == "RIFF" && string(b[8:12]) == "WEBP" {
@@ -309,30 +389,46 @@ func decodeB64(s string) ([]byte, error) {
 
 // ---------- Users ----------
 
-// parsePermsBody: baca permissions dari body (array string); filter ke registry;
-// kosong/tidak valid -> "" (pakai default per role). Return JSON string untuk kolom DB.
-func parsePermsBody(m map[string]any) string {
+// parsePermsBody: baca permissions dari body (array string); filter ke registry.
+// Atribut tidak ada/null -> "" (pakai default per role).
+// Array kosong [] -> "[]" (tanpa permission, bukan default role).
+func parsePermsBody(m map[string]any) (string, error) {
 	v, ok := m["permissions"]
 	if !ok || v == nil {
-		return ""
+		return "", nil
 	}
 	arr, ok := v.([]any)
 	if !ok {
-		return ""
+		return "", fmt.Errorf("format permissions tidak valid")
 	}
 	labels := capabilityLabels()
 	keys := []string{}
+	seen := map[string]bool{}
 	for _, it := range arr {
 		k := fmt.Sprint(it)
-		if _, known := labels[k]; known {
+		if _, known := labels[k]; known && !seen[k] {
 			keys = append(keys, k)
+			seen[k] = true
 		}
 	}
-	if len(keys) == 0 {
-		return ""
-	}
 	b, _ := json.Marshal(keys)
-	return string(b)
+	return string(b), nil
+}
+
+// canManageRole: hanya super_admin yang boleh membuat/mengubah/menghapus akun super_admin.
+func canManageRole(actor *SessionUser, role string) bool {
+	return role != "super_admin" || (actor != nil && actor.Role == "super_admin")
+}
+
+func superAdminCount(ctx context.Context) (int64, error) {
+	row, err := queryOne(ctx, "SELECT COUNT(*) AS c FROM users WHERE role='super_admin'")
+	if err != nil {
+		return 0, err
+	}
+	if row == nil {
+		return 0, nil
+	}
+	return toInt64(row["c"]), nil
 }
 
 func handleUsersPost(w http.ResponseWriter, r *http.Request) {
@@ -347,8 +443,23 @@ func handleUsersPost(w http.ResponseWriter, r *http.Request) {
 	role := jStr(m, "role")
 	password := jStr(m, "password")
 	id := jInt(m, "id")
+	permsJSON, perr := parsePermsBody(m)
+	if perr != nil {
+		fail(w, 400, "Format permission tidak valid.")
+		return
+	}
 	if id != 0 {
 		// edit (ekstensi Go; TS asli hanya create) — validasi sama ketatnya dengan create
+		old, oerr := queryOne(ctx, "SELECT username, role FROM users WHERE id=?", id)
+		if oerr != nil {
+			fail(w, 500, "Gagal memuat data user.")
+			return
+		}
+		if old == nil {
+			fail(w, 404, "User tidak ditemukan.")
+			return
+		}
+		oldRole := toStr(old["role"])
 		if name == "" || username == "" {
 			fail(w, 400, "Nama dan username wajib diisi.")
 			return
@@ -359,20 +470,42 @@ func handleUsersPost(w http.ResponseWriter, r *http.Request) {
 		}
 		if role == "" {
 			// role kosong = pertahankan role lama (jangan sampai tertulis '')
-			old, _ := queryOne(ctx, "SELECT role FROM users WHERE id=?", id)
-			if old == nil {
-				fail(w, 404, "User tidak ditemukan.")
-				return
-			}
-			role = toStr(old["role"])
+			role = oldRole
 		}
 		if !validRoles()[role] {
 			fail(w, 400, "Role tidak valid.")
 			return
 		}
+		if !canManageRole(u, oldRole) || !canManageRole(u, role) {
+			fail(w, 403, "Hanya Super Admin yang dapat mengelola akun Super Admin.")
+			return
+		}
+		if oldRole == "super_admin" && role != "super_admin" {
+			cnt, cerr := superAdminCount(ctx)
+			if cerr != nil {
+				fail(w, 500, "Gagal memeriksa jumlah Super Admin.")
+				return
+			}
+			if cnt <= 1 {
+				fail(w, 400, "Super Admin terakhir tidak dapat diturunkan.")
+				return
+			}
+		}
 		if password != "" && len(password) < 6 {
 			fail(w, 400, "Password minimal 6 karakter.")
 			return
+		}
+		if password != "" {
+			// Reset password akun lain wajib re-autentikasi dengan password pelaku.
+			actorRow, aerr := queryOne(ctx, "SELECT password FROM users WHERE id=?", u.ID)
+			if aerr != nil || actorRow == nil {
+				fail(w, 500, "Gagal memverifikasi password Anda.")
+				return
+			}
+			if bcrypt.CompareHashAndPassword([]byte(toStr(actorRow["password"])), []byte(jStr(m, "current_password"))) != nil {
+				fail(w, 400, "Password Anda saat ini tidak sesuai.")
+				return
+			}
 		}
 		exist, _ := queryOne(ctx, "SELECT id FROM users WHERE username=? AND id<>?", username, id)
 		if exist != nil {
@@ -381,13 +514,20 @@ func handleUsersPost(w http.ResponseWriter, r *http.Request) {
 		}
 		if password != "" {
 			h, herr := bcrypt.GenerateFromPassword([]byte(password), 10)
-			if herr != nil || execFail(w, ctx, "ubah user", "UPDATE users SET username=?,name=?,role=?,password=?,permissions=? WHERE id=?", username, name, role, string(h), parsePermsBody(m), id) {
+			if herr != nil {
+				fail(w, 500, "Gagal memproses password.")
+				return
+			}
+			if execFail(w, ctx, "ubah user", "UPDATE users SET username=?,name=?,role=?,password=?,permissions=?,session_version=COALESCE(session_version,0)+1 WHERE id=?", username, name, role, string(h), permsJSON, id) {
 				return
 			}
 		} else {
-			if execFail(w, ctx, "ubah user", "UPDATE users SET username=?,name=?,role=?,permissions=? WHERE id=?", username, name, role, parsePermsBody(m), id) {
+			if execFail(w, ctx, "ubah user", "UPDATE users SET username=?,name=?,role=?,permissions=? WHERE id=?", username, name, role, permsJSON, id) {
 				return
 			}
+		}
+		if id == u.ID {
+			refreshSessionCookieAfterUpdate(ctx, w, r, id)
 		}
 		okJSON(w, fmt.Sprintf("User %s berhasil diubah.", username), nil)
 		return
@@ -408,13 +548,21 @@ func handleUsersPost(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Role tidak valid.")
 		return
 	}
+	if !canManageRole(u, role) {
+		fail(w, 403, "Hanya Super Admin yang dapat membuat akun Super Admin.")
+		return
+	}
 	exist, _ := queryOne(ctx, "SELECT id FROM users WHERE username=?", username)
 	if exist != nil {
 		fail(w, 400, "Username sudah digunakan.")
 		return
 	}
 	h, herr := bcrypt.GenerateFromPassword([]byte(password), 10)
-	if herr != nil || execFail(w, ctx, "tambah user", "INSERT INTO users (username,password,name,role,permissions) VALUES (?,?,?,?,?)", username, string(h), name, role, parsePermsBody(m)) {
+	if herr != nil {
+		fail(w, 500, "Gagal memproses password.")
+		return
+	}
+	if execFail(w, ctx, "tambah user", "INSERT INTO users (username,password,name,role,permissions) VALUES (?,?,?,?,?)", username, string(h), name, role, permsJSON) {
 		return
 	}
 	okJSON(w, fmt.Sprintf("User %s berhasil ditambahkan.", username), nil)
@@ -437,10 +585,30 @@ func handleDelete(w http.ResponseWriter, r *http.Request, table string) {
 			fail(w, 400, "Tidak bisa menghapus akun yang sedang login.")
 			return
 		}
-		row, _ := queryOne(ctx, "SELECT username FROM users WHERE id=?", id)
+		row, rerr := queryOne(ctx, "SELECT username, role FROM users WHERE id=?", id)
+		if rerr != nil {
+			fail(w, 500, "Gagal memuat data user.")
+			return
+		}
 		if row == nil {
 			fail(w, 404, "User tidak ditemukan.")
 			return
+		}
+		targetRole := toStr(row["role"])
+		if !canManageRole(u, targetRole) {
+			fail(w, 403, "Hanya Super Admin yang dapat menghapus akun Super Admin.")
+			return
+		}
+		if targetRole == "super_admin" {
+			cnt, cerr := superAdminCount(ctx)
+			if cerr != nil {
+				fail(w, 500, "Gagal memeriksa jumlah Super Admin.")
+				return
+			}
+			if cnt <= 1 {
+				fail(w, 400, "Super Admin terakhir tidak dapat dihapus.")
+				return
+			}
 		}
 		if execFail(w, ctx, "hapus user", "DELETE FROM users WHERE id=?", id) {
 			return
@@ -674,14 +842,35 @@ func handlePppSecrets(w http.ResponseWriter, r *http.Request) {
 // ---------- Customers ----------
 
 func handleCustomersPost(w http.ResponseWriter, r *http.Request) {
+	u := requireUser(w, r)
+	if u == nil {
+		return
+	}
+	// Tolak sebelum parsing body bila user tidak punya kapabilitas pelanggan sama sekali.
+	if !hasCapability(u, "customers.register") && !hasCapability(u, "customers.edit") {
+		fail(w, 403, "Akses ditolak.")
+		return
+	}
 	ctx := r.Context()
 	ct := r.Header.Get("Content-Type")
 	isMulti := strings.Contains(ct, "multipart/form-data")
 	m := map[string]any{}
 	if isMulti {
+		r.Body = http.MaxBytesReader(w, r.Body, maxCustomerFormBytes)
 		if err := r.ParseMultipartForm(8 << 20); err != nil {
+			if r.MultipartForm != nil {
+				r.MultipartForm.RemoveAll()
+			}
+			var mbe *http.MaxBytesError
+			if errors.As(err, &mbe) {
+				fail(w, 413, "Ukuran data terlalu besar.")
+				return
+			}
 			fail(w, 400, "Data form tidak valid.")
 			return
+		}
+		if r.MultipartForm != nil {
+			defer r.MultipartForm.RemoveAll()
 		}
 		for k := range r.Form {
 			m[k] = r.FormValue(k)
@@ -690,19 +879,14 @@ func handleCustomersPost(w http.ResponseWriter, r *http.Request) {
 		m = readJSON(r)
 	}
 	id := jInt(m, "id")
-	var me *SessionUser
 	if id != 0 {
-		me = requireCap(w, r, "customers.edit")
-		if me == nil {
-			// requireRole menulis "Akses ditolak." — TS customers edit menulis tanpa titik.
-			// frontend sudah terlanjur menulis; perbaiki status di sini tidak mungkin, jadi kita cek manual di bawah.
+		if !hasCapability(u, "customers.edit") {
+			fail(w, 403, "Akses ditolak.")
 			return
 		}
-	} else {
-		me = requireUser(w, r)
-		if me == nil {
-			return
-		}
+	} else if !hasCapability(u, "customers.register") {
+		fail(w, 403, "Akses ditolak.")
+		return
 	}
 	name := strings.TrimSpace(jStr(m, "name"))
 	address := jStr(m, "address")
@@ -719,32 +903,28 @@ func handleCustomersPost(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Nama dan paket wajib diisi.")
 		return
 	}
-	var fotoURL string
+	var fotoBuf []byte
+	var fotoExt string
 	if isMulti {
-		if _, fh, ok := readUpload(r, "foto_rumah"); ok {
-			defer func() {}()
-			ext := extOf(fh.Filename)
-			if ext == "jpeg" {
-				ext = "jpg"
-			}
-			if !isImageExt(ext) {
-				fail(w, 400, "Format foto rumah tidak valid (PNG/JPG/GIF/WebP).")
+		if f, fh, ok := readUpload(r, "foto_rumah"); ok {
+			defer f.Close()
+			if fh.Size > maxImageUploadBytes {
+				fail(w, 400, errImageTooLarge.Error())
 				return
 			}
-			if fh.Size > 5*1024*1024 {
-				fail(w, 400, "Ukuran foto rumah maks 5 MB.")
+			buf, ext, rerr := readImageUpload(f, maxImageUploadBytes)
+			if rerr != nil {
+				switch {
+				case errors.Is(rerr, errImageTooLarge):
+					fail(w, 400, errImageTooLarge.Error())
+				case errors.Is(rerr, errImageFormat):
+					fail(w, 400, errImageFormat.Error())
+				default:
+					fail(w, 400, "Gagal membaca foto rumah.")
+				}
 				return
 			}
-			f, _, _ := r.FormFile("foto_rumah")
-			buf, _ := io.ReadAll(f)
-			f.Close()
-			key := fmt.Sprintf("rumah/rumah-%d-%s.%s", time.Now().UnixMilli(), hashKey(fmt.Sprint(time.Now().UnixNano()))[:8], ext)
-			saved, err := saveUpload(key, buf, fh.Header.Get("Content-Type"))
-			if err != nil {
-				fail(w, 500, "Gagal simpan foto: "+err.Error())
-				return
-			}
-			fotoURL = saved
+			fotoBuf, fotoExt = buf, ext
 		}
 	}
 	if id != 0 {
@@ -765,8 +945,18 @@ func handleCustomersPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		oldCust, _ := queryOne(ctx, "SELECT router_id,pppoe_username FROM customers WHERE id=?", id)
+		fotoURL := ""
+		if len(fotoBuf) > 0 {
+			saved, serr := saveCustomerPhoto(fotoBuf, fotoExt)
+			if serr != nil {
+				fail(w, 500, "Gagal simpan foto: "+serr.Error())
+				return
+			}
+			fotoURL = saved
+		}
 		if fotoURL != "" {
 			if execFail(w, ctx, "ubah pelanggan", "UPDATE customers SET nama_pelanggan=?,alamat=?,whatsapp=?,router_id=?,package_id=?,status=?,pppoe_username=?,foto_rumah=? WHERE id=?", name, address, phone, nilIfZero(routerID), nilIfZero(packageID), status, pppoe, fotoURL, id) {
+				deleteUpload(fotoURL)
 				return
 			}
 		} else {
@@ -815,8 +1005,20 @@ func handleCustomersPost(w http.ResponseWriter, r *http.Request) {
 	if pkg != nil && toStr(pkg["profile_mikrotik"]) != "" {
 		profile = toStr(pkg["profile_mikrotik"])
 	}
+	fotoURL := ""
+	if len(fotoBuf) > 0 {
+		saved, serr := saveCustomerPhoto(fotoBuf, fotoExt)
+		if serr != nil {
+			fail(w, 500, "Gagal simpan foto: "+serr.Error())
+			return
+		}
+		fotoURL = saved
+	}
 	res, err := queryExec(ctx, "INSERT INTO customers (nama_pelanggan,alamat,whatsapp,pppoe_username,router_id,package_id,status,status_koneksi,foto_rumah) VALUES (?,?,?,?,?,?,'aktif','offline',?)", name, address, phone, pppoe, nilIfZero(routerID), nilIfZero(packageID), nilIfEmpty(fotoURL))
 	if err != nil {
+		if fotoURL != "" {
+			deleteUpload(fotoURL)
+		}
 		fail(w, 500, "Gagal simpan pelanggan: "+err.Error())
 		return
 	}
@@ -1044,7 +1246,7 @@ func handlePayInvoice(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invoice_id tidak valid")
 		return
 	}
-	inv, _ := queryOne(ctx, "SELECT i.*,c.nama_pelanggan,c.whatsapp,c.pppoe_username,c.router_id FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE i.id=?", iid)
+	inv, _ := queryOne(ctx, "SELECT i.*,c.nama_pelanggan,c.whatsapp,c.pppoe_username,c.router_id,c.package_id FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE i.id=?", iid)
 	if inv == nil {
 		fail(w, 404, "Tagihan tidak ditemukan")
 		return
@@ -1087,7 +1289,10 @@ func handlePayInvoice(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Gagal update DB: "+err.Error())
 		return
 	}
-	microMsg := enablePppSecret(ctx, inv)
+	microMsg := ""
+	if otherNunggak == 0 {
+		microMsg = enablePppSecret(ctx, inv)
+	}
 	waMsg := sendKwitansiWA(ctx, inv, me, false)
 	suffix := ""
 	if otherNunggak > 0 {
@@ -1107,10 +1312,10 @@ func enablePppSecret(ctx context.Context, inv map[string]any) string {
 		return ""
 	}
 	row = decryptRouter(row)
-	pkgProf := "default"
+	pkgProf := ""
 	if pid := toInt64(inv["package_id"]); pid != 0 {
-		if p, _ := queryOne(ctx, "SELECT profile_mikrotik FROM packages WHERE id=?", pid); p != nil {
-			pkgProf = toStr(p["profile_mikrotik"])
+		if p, err := queryOne(ctx, "SELECT profile_mikrotik FROM packages WHERE id=?", pid); err == nil && p != nil {
+			pkgProf = strings.TrimSpace(toStr(p["profile_mikrotik"]))
 		}
 	}
 	api := routerROS(row, 5*time.Second)
@@ -1128,7 +1333,7 @@ func enablePppSecret(ctx context.Context, inv map[string]any) string {
 	if sid == "" {
 		return " (secret PPPoE tidak ditemukan di MikroTik)"
 	}
-	res, err := api.talk([]string{"/ppp/secret/set", "=.id=" + sid, "=profile=" + pkgProf, "=disabled=no"})
+	res, err := api.talk(pppSecretActivateArgs(sid, pkgProf))
 	if err != nil {
 		return fmt.Sprintf(" (gagal aktifkan PPPoE: %s)", err.Error())
 	}
@@ -1136,6 +1341,16 @@ func enablePppSecret(ctx context.Context, inv map[string]any) string {
 		return fmt.Sprintf(" (gagal aktifkan PPPoE: %s)", e)
 	}
 	return " PPPoE diaktifkan kembali di MikroTik."
+}
+
+// pppSecretActivateArgs membangun argumen /ppp/secret/set. Profile hanya diikutkan
+// bila tersedia, agar profile yang sudah ada tidak tertimpa nilai default.
+func pppSecretActivateArgs(sid, profile string) []string {
+	args := []string{"/ppp/secret/set", "=.id=" + sid, "=disabled=no"}
+	if profile = strings.TrimSpace(profile); profile != "" {
+		args = append(args, "=profile="+profile)
+	}
+	return args
 }
 
 // sendKwitansiWA: bila lunas kirim kwitansi (gambar bila wa_kwitansi_image=1), selain itu teks tagihan. return suffix pesan.
@@ -1215,6 +1430,59 @@ func sendKwitansiWA(ctx context.Context, inv map[string]any, me *SessionUser, ma
 var periodeRe = regexp.MustCompile(`^\d{4}-\d{2}$`)
 var dateRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
+// massInvoiceNomorCandidates: nomor dasar lalu sufiks -2..-99 sebagai fallback
+// bila nomor dasar sudah dipakai tagihan lain.
+func massInvoiceNomorCandidates(base string) []string {
+	out := make([]string, 0, 99)
+	out = append(out, base)
+	for s := 2; s <= 99; s++ {
+		out = append(out, fmt.Sprintf("%s-%d", base, s))
+	}
+	return out
+}
+
+// insertMassInvoice mencoba menyimpan satu tagihan massal dan mengembalikan
+// nomor yang benar-benar tersimpan. created=false berarti tagihan tidak dibuat
+// (pelanggan sudah punya tagihan periode ini atau semua kandidat nomor bentrok).
+func insertMassInvoice(ctx context.Context, cid int64, periode, base string, harga float64, batas string) (string, bool, error) {
+	for _, nomor := range massInvoiceNomorCandidates(base) {
+		res, err := queryExec(ctx, "INSERT INTO invoices (nomor_tagihan,customer_id,periode_bulan,total_tagihan,tanggal_dibuat,batas_bayar,status) VALUES (?,?,?,?,datetime('now','localtime'),?,'unpaid') ON CONFLICT DO NOTHING", nomor, cid, periode, harga, batas)
+		if err != nil {
+			return "", false, err
+		}
+		if res.Changes > 0 {
+			return nomor, true, nil
+		}
+		// Konflik bisa karena nomor_tagihan bentrok dengan tagihan pelanggan lain
+		// atau karena pelanggan ini sudah punya tagihan pada periode tersebut.
+		// Untuk kasus kedua, sufiks tidak akan menolong: berhenti tanpa antre WA.
+		exist, err := queryOne(ctx, "SELECT id FROM invoices WHERE customer_id=? AND periode_bulan=? LIMIT 1", cid, periode)
+		if err != nil {
+			return "", false, err
+		}
+		if exist != nil {
+			return "", false, nil
+		}
+	}
+	return "", false, nil
+}
+
+// queueMassInvoiceWA mengantrekan WA tagihan. duplicate=true bila sudah ada
+// antrean pending untuk pelanggan dengan nomor tagihan tersebut.
+func queueMassInvoiceWA(ctx context.Context, cid int64, phone, msg, nomor string) (bool, error) {
+	dup, err := queryOne(ctx, "SELECT id FROM wa_queue WHERE status='pending' AND customer_id=? AND pesan ILIKE '%'||?||'%' LIMIT 1", cid, nomor)
+	if err != nil {
+		return false, err
+	}
+	if dup != nil {
+		return true, nil
+	}
+	if _, err := queryExec(ctx, "INSERT INTO wa_queue (customer_id,tipe,target,pesan,status) VALUES (?,?,?,?, 'pending')", cid, "tagihan", phone, msg); err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
 func handleInvMassGenerate(w http.ResponseWriter, r *http.Request) {
 	if requireCap(w, r, "invoices.mass") == nil {
 		return
@@ -1251,31 +1519,26 @@ func handleInvMassGenerate(w http.ResponseWriter, r *http.Request) {
 		qargs = append(qargs, cidOnly)
 	}
 	qargs = append(qargs, periode)
-	rows, _ := queryAll(ctx, fmt.Sprintf(`SELECT c.id,c.nama_pelanggan,c.whatsapp,p.harga FROM customers c JOIN packages p ON p.id=c.package_id WHERE c.status IN %s%s AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id=c.id AND i.periode_bulan=?) ORDER BY c.nama_pelanggan`, inScope, whereCust), qargs...)
-	created, waQueued, waSkip := 0, 0, 0
+	rows, err := queryAll(ctx, fmt.Sprintf(`SELECT c.id,c.nama_pelanggan,c.whatsapp,p.harga FROM customers c JOIN packages p ON p.id=c.package_id WHERE c.status IN %s%s AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id=c.id AND i.periode_bulan=?) ORDER BY c.nama_pelanggan`, inScope, whereCust), qargs...)
+	if err != nil {
+		dbFail(w, err, "ambil pelanggan tagihan massal")
+		return
+	}
+	created, waQueued, waSkip, waFailed := 0, 0, 0, 0
 	ym := strings.ReplaceAll(periode, "-", "")
 	for _, row := range rows {
 		cid := toInt64(row["id"])
-		nomor := fmt.Sprintf("INV-%s-%d", ym, cid)
-		res, err := queryExec(ctx, "INSERT INTO invoices (nomor_tagihan,customer_id,periode_bulan,total_tagihan,tanggal_dibuat,batas_bayar,status) VALUES (?,?,?,?,datetime('now','localtime'),?,'unpaid') ON CONFLICT(nomor_tagihan) DO NOTHING", nomor, cid, periode, toFloat(row["harga"]), batas)
-		if err == nil && res.Changes > 0 {
-			created++
-		} else if err == nil {
-			// konflik nomor: coba suffix -2..
-			for s := 2; s <= 99; s++ {
-				n2 := fmt.Sprintf("%s-%d", nomor, s)
-				r2, e2 := queryExec(ctx, "INSERT INTO invoices (nomor_tagihan,customer_id,periode_bulan,total_tagihan,tanggal_dibuat,batas_bayar,status) VALUES (?,?,?,?,datetime('now','localtime'),?,'unpaid') ON CONFLICT(nomor_tagihan) DO NOTHING", n2, cid, periode, toFloat(row["harga"]), batas)
-				if e2 == nil && r2.Changes > 0 {
-					created++
-					nomor = n2
-					break
-				}
-				if e2 == nil && r2.Changes == 0 {
-					continue
-				}
-				break
-			}
+		nomorBase := fmt.Sprintf("INV-%s-%d", ym, cid)
+		nomor, made, err := insertMassInvoice(ctx, cid, periode, nomorBase, toFloat(row["harga"]), batas)
+		if err != nil {
+			dbFail(w, err, "buat tagihan massal")
+			return
 		}
+		if !made {
+			// Jangan antrekan WA bila tagihan tidak benar-benar tersimpan.
+			continue
+		}
+		created++
 		if wantWA {
 			phone := waNormalizePhone(toStr(row["whatsapp"]))
 			if !waEnabled(ctx) {
@@ -1283,19 +1546,21 @@ func handleInvMassGenerate(w http.ResponseWriter, r *http.Request) {
 			} else if phone == "" {
 				waSkip++
 			} else {
-				dup, _ := queryOne(ctx, "SELECT id FROM wa_queue WHERE status='pending' AND customer_id=? AND pesan ILIKE '%'||?||'%'", cid, nomor)
-				if dup != nil {
+				tpl := getSetting(ctx, "wa_tpl_tagihan", "")
+				if tpl == "" {
+					tpl = waDefaultTpl("wa_tpl_tagihan")
+				}
+				msg := waRender(ctx, tpl, map[string]any{
+					"nama": toStr(row["nama_pelanggan"]), "periode": periode,
+					"nominal": rupiah(row["harga"]), "nomor": nomor, "jatuh_tempo": batas,
+				})
+				dup, err := queueMassInvoiceWA(ctx, cid, phone, msg, nomor)
+				if err != nil {
+					log.Printf("[wa] gagal antrekan tagihan pelanggan %d (%s): %v", cid, nomor, err)
+					waFailed++
+				} else if dup {
 					waSkip++
 				} else {
-					tpl := getSetting(ctx, "wa_tpl_tagihan", "")
-					if tpl == "" {
-						tpl = waDefaultTpl("wa_tpl_tagihan")
-					}
-					msg := waRender(ctx, tpl, map[string]any{
-						"nama": toStr(row["nama_pelanggan"]), "periode": periode,
-						"nominal": rupiah(row["harga"]), "nomor": nomor, "jatuh_tempo": batas,
-					})
-					_, _ = queryExec(ctx, "INSERT INTO wa_queue (customer_id,tipe,target,pesan,status) VALUES (?,?,?,?, 'pending')", cid, "tagihan", phone, msg)
 					waQueued++
 				}
 			}
@@ -1305,6 +1570,9 @@ func handleInvMassGenerate(w http.ResponseWriter, r *http.Request) {
 	if waEnabled(ctx) {
 		if wantWA {
 			waInfo = fmt.Sprintf(", WA diantrekan: %d (lewati %d)", waQueued, waSkip)
+			if waFailed > 0 {
+				waInfo += fmt.Sprintf(", gagal diantrekan: %d", waFailed)
+			}
 		} else {
 			waInfo = ", WA tidak diantrekan"
 		}
@@ -1320,7 +1588,7 @@ func handleInvMassGenerate(w http.ResponseWriter, r *http.Request) {
 			}
 			return fmt.Sprintf("Tagihan massal periode %s: %d tagihan dibuat%s.", periode, created, waInfo)
 		}(),
-		"created": created, "wa_queued": waQueued, "wa_skip": waSkip,
+		"created": created, "wa_queued": waQueued, "wa_skip": waSkip, "wa_failed": waFailed,
 	})
 }
 
@@ -1533,6 +1801,13 @@ func handleGowaQr(w http.ResponseWriter, r *http.Request) {
 		action = "status"
 	}
 	switch action {
+	case "status":
+		// Polling status tidak boleh memanggil endpoint login GOWA karena akan
+		// membuat QR baru setiap kali dipanggil.
+		writeJSON(w, 200, map[string]any{
+			"success": true, "mode": "gowa",
+			"status": waGowaStatus(ctx),
+		})
 	case "image":
 		link := r.URL.Query().Get("qr")
 		if link == "" {
@@ -1903,7 +2178,7 @@ func countWhere(ctx context.Context, where string) int64 {
 }
 
 func handleDashboard(w http.ResponseWriter, r *http.Request) {
-	if requireUser(w, r) == nil {
+	if requireCap(w, r, "dashboard") == nil {
 		return
 	}
 	ctx := r.Context()
@@ -1917,7 +2192,7 @@ func handleDashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleCustomersList(w http.ResponseWriter, r *http.Request) {
-	if requireUser(w, r) == nil {
+	if requireCap(w, r, "customers.view") == nil {
 		return
 	}
 	ctx := r.Context()
@@ -1975,7 +2250,8 @@ func handleCustomersList(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleCustomerDetail(w http.ResponseWriter, r *http.Request) {
-	if requireUser(w, r) == nil {
+	me := requireCap(w, r, "customers.view")
+	if me == nil {
 		return
 	}
 	ctx := r.Context()
@@ -1985,7 +2261,10 @@ func handleCustomerDetail(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Pelanggan tidak ditemukan.")
 		return
 	}
-	invoices, _ := queryAll(ctx, "SELECT i.*, py.tanggal_bayar, u.name AS admin_name FROM invoices i LEFT JOIN payments py ON py.id=(SELECT MAX(p2.id) FROM payments p2 WHERE p2.invoice_id=i.id) LEFT JOIN users u ON u.id=py.diproses_oleh WHERE i.customer_id=? ORDER BY i.batas_bayar DESC, i.id DESC", cid)
+	var invoices []map[string]any
+	if hasCapability(me, "invoices.view") {
+		invoices, _ = queryAll(ctx, "SELECT i.*, py.tanggal_bayar, u.name AS admin_name FROM invoices i LEFT JOIN payments py ON py.id=(SELECT MAX(p2.id) FROM payments p2 WHERE p2.invoice_id=i.id) LEFT JOIN users u ON u.id=py.diproses_oleh WHERE i.customer_id=? ORDER BY i.batas_bayar DESC, i.id DESC", cid)
+	}
 	routers, _ := queryAll(ctx, "SELECT * FROM routers ORDER BY lokasi_site ASC, id DESC")
 	packages, _ := queryAll(ctx, "SELECT * FROM packages ORDER BY nama_paket ASC")
 	writeJSON(w, 200, map[string]any{
@@ -1995,7 +2274,7 @@ func handleCustomerDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleRegisterData(w http.ResponseWriter, r *http.Request) {
-	if requireUser(w, r) == nil {
+	if requireCap(w, r, "customers.register") == nil {
 		return
 	}
 	ctx := r.Context()
@@ -2041,7 +2320,7 @@ func handleUsersData(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleInvoicesData(w http.ResponseWriter, r *http.Request) {
-	if requireUser(w, r) == nil {
+	if requireCap(w, r, "invoices.view") == nil {
 		return
 	}
 	ctx := r.Context()
@@ -2243,32 +2522,68 @@ func handleTopologiData(w http.ResponseWriter, r *http.Request) {
 }
 
 type unmanagedScanCache struct {
-	mu        sync.Mutex
-	at        time.Time
-	rows      []map[string]any
-	down      []string
-	routerCnt int
+	mu         sync.Mutex
+	scanMu     sync.Mutex
+	at         time.Time
+	lastForced time.Time
+	rows       []map[string]any
+	down       []string
+	routerCnt  int
 }
 
 var unmanagedCache unmanagedScanCache
 var unmanagedCacheTTL = 45 * time.Second
+var unmanagedRefreshCooldown = 15 * time.Second
+
+// cachedUnmanaged mengembalikan hasil scan yang masih segar dari cache.
+func cachedUnmanaged() ([]map[string]any, []string, int, bool) {
+	unmanagedCache.mu.Lock()
+	defer unmanagedCache.mu.Unlock()
+	if time.Since(unmanagedCache.at) < unmanagedCacheTTL && unmanagedCache.at.Year() > 1 {
+		return unmanagedCache.rows, unmanagedCache.down, unmanagedCache.routerCnt, true
+	}
+	return nil, nil, 0, false
+}
+
+// canForceUnmanagedRefresh: hanya pengguna dengan routers.manage yang boleh memaksa scan ulang.
+func canForceUnmanagedRefresh(u *SessionUser) bool {
+	return hasCapability(u, "routers.manage")
+}
 
 func handleUnmanagedData(w http.ResponseWriter, r *http.Request) {
-	if requireUser(w, r) == nil {
+	me := requireCap(w, r, "unmanaged.view")
+	if me == nil {
 		return
 	}
 	ctx := r.Context()
 	// Cache hasil scan 45 dtk: pagination & buka-ulang halaman tidak menembak
-	// semua router berulang kali. Query ?refresh=1 memaksa scan baru.
-	if r.URL.Query().Get("refresh") != "1" {
+	// semua router berulang kali. Query ?refresh=1 memaksa scan baru hanya untuk
+	// pengguna yang berwenang dan tetap dibatasi cooldown.
+	force := r.URL.Query().Get("refresh") == "1" && canForceUnmanagedRefresh(me)
+	if !force {
+		if cRows, cDown, cCnt, ok := cachedUnmanaged(); ok {
+			writeUnmanagedPage(w, r, cRows, cDown, cCnt)
+			return
+		}
+	}
+	// Serialisasi scan agar request bersamaan tidak menembak semua router paralel.
+	unmanagedCache.scanMu.Lock()
+	defer unmanagedCache.scanMu.Unlock()
+	if force {
 		unmanagedCache.mu.Lock()
-		if time.Since(unmanagedCache.at) < unmanagedCacheTTL && unmanagedCache.at.Year() > 1 {
+		tooSoon := time.Since(unmanagedCache.lastForced) < unmanagedRefreshCooldown
+		hasCache := unmanagedCache.at.Year() > 1
+		if tooSoon && hasCache {
 			cRows, cDown, cCnt := unmanagedCache.rows, unmanagedCache.down, unmanagedCache.routerCnt
 			unmanagedCache.mu.Unlock()
 			writeUnmanagedPage(w, r, cRows, cDown, cCnt)
 			return
 		}
+		unmanagedCache.lastForced = time.Now()
 		unmanagedCache.mu.Unlock()
+	} else if cRows, cDown, cCnt, ok := cachedUnmanaged(); ok {
+		writeUnmanagedPage(w, r, cRows, cDown, cCnt)
+		return
 	}
 	routers, _ := queryAll(ctx, "SELECT * FROM routers ORDER BY lokasi_site ASC")
 	pppoeRows, _ := queryAll(ctx, "SELECT pppoe_username FROM customers WHERE pppoe_username IS NOT NULL AND pppoe_username != ''")

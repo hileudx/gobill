@@ -19,5 +19,5 @@
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "components/**/*.ts", "components/**/*.tsx", "lib/client/**/*.ts", "lib/router.ts", "lib/theme.tsx", "hooks/**/*.ts", "vite.config.ts"],
-  "exclude": ["node_modules", "archive", "out", "lib/server"]
+  "exclude": ["node_modules", "archive", "out"]
 }

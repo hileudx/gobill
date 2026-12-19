@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { toast } from 'sonner';
 import { useRouter } from '@/lib/router';
@@ -14,7 +15,7 @@ export default function CustomerDeleteButton({ row }: any) {
   async function del() {
     setBusy(true);
     try {
-      const res = await fetch(`/api/customers/${row.id}`, { method: 'DELETE' });
+      const res = await apiFetch(`/api/customers/${row.id}`, { method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) { toast.error(data.message || 'Gagal menghapus'); return; }
       toast.success(data.message || 'Pelanggan dihapus.');

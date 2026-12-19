@@ -1,9 +1,9 @@
 // @ts-nocheck
 import * as React from 'react';
-import { useRouter } from '@/lib/router';
 import { Link } from 'react-router-dom';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { apiFetch } from '@/lib/client/api';
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarHeader,
   SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuBadge,
@@ -70,15 +70,28 @@ function CloseMobileOnNav() {
 
 export default function AppShell({ user, appName, appLogo, children }: any) {
   const pathname = useLocation().pathname || '/';
-  const router = useRouter();
   // Reaktif terhadap perubahan query (status/filter) — pathname saja tidak cukup untuk /customers?status=...
   const searchParams = useSearchParams()[0];
   const search = searchParams && searchParams.toString() ? `?${searchParams.toString()}` : '';
   const groups = React.useMemo(() => buildGroups(user), [user]);
+  const [loggingOut, setLoggingOut] = React.useState(false);
   async function logout() {
-    try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
-    toast.success('Logout berhasil. Sampai jumpa!');
-    router.push('/login');
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      const res = await apiFetch('/api/auth/logout', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        toast.error(data.message || 'Gagal logout. Silakan coba lagi.');
+        return;
+      }
+      toast.success('Logout berhasil. Semua sesi akun ini telah dikeluarkan.');
+      window.location.replace('/login');
+    } catch {
+      toast.error('Tidak dapat menghubungi server. Gagal logout.');
+    } finally {
+      setLoggingOut(false);
+    }
   }
   const initials = (user?.name || user?.username || '?').split(' ').map((s: string) => s[0]).slice(0, 2).join('').toUpperCase();
   return (
@@ -145,7 +158,7 @@ export default function AppShell({ user, appName, appLogo, children }: any) {
               <DropdownMenuLabel>{user?.name}<div className="text-xs font-normal text-muted-foreground">@{user?.username}</div></DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild><Link to="/profile"><KeyRound className="mr-2 h-4 w-4" />Ubah Profile</Link></DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => logout()}><LogOut className="mr-2 h-4 w-4" />Logout</DropdownMenuItem>
+              <DropdownMenuItem disabled={loggingOut} onSelect={() => logout()}><LogOut className="mr-2 h-4 w-4" />{loggingOut ? 'Keluar…' : 'Logout'}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </header>

@@ -1,19 +1,21 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"; import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"; import { Loader2 } from 'lucide-react';
 import { refreshPage } from '@/lib/refresh';
 export default function UserForm(_:any){
  const router = useRouter(); const [b,setB]=React.useState(false); const [f,setF]=React.useState({name:'',username:'',password:'',role:'teknisi',permissions:[] as string[]});
+ const [useDefault,setUseDefault]=React.useState(true);
  const set=(k:string,v:string)=>setF((s:any)=>({...s,[k]:v}));
  const togglePerm=(k:string,on:boolean)=>setF((s:any)=>({...s,permissions:on?[...new Set([...(s.permissions||[]),k])]:(s.permissions||[]).filter((x:string)=>x!==k)}));
- async function submit(e:any){ e.preventDefault(); setB(true); try{ const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return;} toast.success(d.message||'Pengguna disimpan'); setF({name:'',username:'',password:'',role:'teknisi',permissions:[]}); refreshPage(); }catch{toast.error('Gagal')} finally{setB(false);} }
+ async function submit(e:any){ e.preventDefault(); setB(true); try{ const payload={...f,permissions:useDefault?null:f.permissions}; const r=await apiFetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return;} toast.success(d.message||'Pengguna disimpan'); setF({name:'',username:'',password:'',role:'teknisi',permissions:[]}); setUseDefault(true); refreshPage(); }catch{toast.error('Gagal')} finally{setB(false);} }
  return (<Card><CardHeader><CardTitle>Tambah Pengguna</CardTitle></CardHeader><CardContent><form onSubmit={submit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
  <div className="space-y-1.5"><Label htmlFor="u-name">Nama</Label><Input id="u-name" value={f.name} onChange={e=>set('name',e.target.value)} required/></div>
  <div className="space-y-1.5"><Label htmlFor="u-user">Username</Label><Input id="u-user" value={f.username} onChange={e=>set('username',e.target.value)} required/></div>
  <div className="space-y-1.5"><Label htmlFor="u-pass">Password</Label><Input id="u-pass" type="password" value={f.password} onChange={e=>set('password',e.target.value)} required minLength={6}/></div>
  <div className="space-y-1.5"><Label>Role</Label><Select value={f.role} onValueChange={v=>set('role',v)}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="super_admin">Super Admin</SelectItem><SelectItem value="admin">Admin</SelectItem><SelectItem value="teknisi">Teknisi</SelectItem></SelectContent></Select></div>
-  <div className="space-y-3 sm:col-span-2 lg:col-span-4 max-h-[45vh] overflow-y-auto pr-1 rounded-md border p-3"><Label>Permission</Label><p className="text-xs text-muted-foreground">Kosongkan = default sesuai role. Centang untuk override per pengguna.</p>
+  <div className="space-y-3 sm:col-span-2 lg:col-span-4 max-h-[45vh] overflow-y-auto pr-1 rounded-md border p-3"><Label>Permission</Label><label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={useDefault} onChange={e=>setUseDefault(e.target.checked)} className="h-4 w-4 accent-primary"/><span>Gunakan permission default sesuai role</span></label><fieldset disabled={useDefault} className="space-y-3">
       <div key="Dashboard & Pelanggan"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Dashboard & Pelanggan</p><div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('dashboard')} onChange={e=>togglePerm('dashboard', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Dashboard ringkasan</span></label>
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('customers.view')} onChange={e=>togglePerm('customers.view', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Lihat pelanggan & detail</span></label>
@@ -55,6 +57,7 @@ export default function UserForm(_:any){
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('cron.view')} onChange={e=>togglePerm('cron.view', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Lihat cron/scheduler</span></label>
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('cron.run')} onChange={e=>togglePerm('cron.run', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Jalankan cron manual</span></label>
       </div></div>
+</fieldset>
 </div>
  <div><Button type="submit" disabled={b}>{b?<Loader2 className="animate-spin"/>:null}Tambah Pengguna</Button></div>
  </form></CardContent></Card>);

@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
 import { Pencil, Trash2, Wifi } from 'lucide-react';
 import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
@@ -9,7 +10,7 @@ export default function RouterActions({row}:any){
  const router = useRouter(); const [open,setOpen]=React.useState(false); const [busy,setBusy]=React.useState(false);
  const [f,setF]=React.useState({name:row.lokasi_site||'',ip:row.ip_address||'',username:row.api_username||'',password:'',port:String(row.api_port||8728),remote_port:String(row.remote_port||22)});
  const set=(k:string,v:string)=>setF((s:any)=>({...s,[k]:v}));
- async function act(url:string,body:any,method='POST'){ setBusy(true); try{ const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return false;} toast.success(d.message||'OK'); refreshPage(); return true; }catch{toast.error('Gagal');return false;} finally{setBusy(false);} }
+ async function act(url:string,body:any,method='POST'){ setBusy(true); try{ const r=await apiFetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return false;} toast.success(d.message||'OK'); refreshPage(); return true; }catch{toast.error('Gagal');return false;} finally{setBusy(false);} }
  return (<div className="flex items-center justify-end gap-1">
  <Button size="icon-sm" variant="outline" title="Tes koneksi" disabled={busy} onClick={()=>act('/api/mikrotik_test',{router_id:row.id})}><Wifi className="h-4 w-4"/></Button>
  <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button size="icon-sm" variant="outline" title="Ubah"><Pencil className="h-4 w-4"/></Button></DialogTrigger>

@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { rupiah } from '@/lib/client/format';
@@ -13,7 +14,7 @@ function DetailRow({label,children}:any){ return (<div className="flex flex-col 
 function Inner(){
   const sp = useSearchParams()[0]; const id=sp?.get('id')||'';
   const [d,setD]=React.useState<any>(null); const [err,setErr]=React.useState('');
-  React.useEffect(()=>{ if(!id){setErr('ID pelanggan tidak ada.');return;} fetch('/api/customers/detail?id='+encodeURIComponent(id),{credentials:'same-origin'}).then(async r=>{ const j=await r.json().catch(()=>({})); if(r.status===401){window.location.replace('/login');return;} if(!j.success){setErr(j.message||'Gagal memuat detail.');return;} setD(j); }).catch(()=>setErr('Tidak dapat menghubungi server.')); },[id]);
+  React.useEffect(()=>{ if(!id){setErr('ID pelanggan tidak ada.');return;} apiFetch('/api/customers/detail?id='+encodeURIComponent(id),{credentials:'same-origin'}).then(async r=>{ const j=await r.json().catch(()=>({})); if(r.status===401){window.location.replace('/login');return;} if(!j.success){setErr(j.message||'Gagal memuat detail.');return;} setD(j); }).catch(()=>setErr('Tidak dapat menghubungi server.')); },[id]);
   if(err) return <p className="text-sm text-destructive">{err}</p>;
   if(!d) return <p className="text-sm text-muted-foreground">Memuat…</p>;
   const c=d.customer, invoices=d.invoices||[];

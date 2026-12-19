@@ -55,6 +55,6 @@ cp .env.example .env   # isi TURSO_*, SESSION_SECRET, R2_* (R2_PUBLIC_URL opsion
 docker compose up -d --build
 ```
 
-- Build image memakai binary `gobill-linux-amd64` yang sudah di-commit (tidak compile Go di server kecil).
+- Build image mengompilasi backend Go dan frontend Vite langsung lewat multi-stage Docker (tidak memerlukan binary prebuilt, otomatis mengikuti arsitektur server).
 - Volume `./data` di-mount ke `/app/data`. Entrypoint container memperbaiki owner `/app/data` lalu turun ke uid `10001` (tidak perlu chown manual di host).
 - `R2_PUBLIC_URL` tidak wajib: kwitansi & foto disimpan di R2 tapi pengiriman WA memakai upload file lokal, dan file disajikan lewat `/assets/img/`.

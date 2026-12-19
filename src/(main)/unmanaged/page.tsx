@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,7 +15,7 @@ function Inner(){
   const pg = sp?.get('page') || '';
   const [d,setD]=React.useState<any>(null); const [err,setErr]=React.useState('');
   React.useEffect(()=>{ const qs = new URLSearchParams(); if(pg) qs.set('page', pg);
-    fetch('/api/unmanaged/data' + (qs.toString() ? '?' + qs.toString() : ''),{credentials:'same-origin'}).then(async r=>{ const j=await r.json().catch(()=>({})); if(r.status===401){window.location.replace('/login');return;} if(!j.success){setErr(j.message||'Gagal memuat data.');return;} setD(j); }).catch(()=>setErr('Tidak dapat menghubungi server.')); },[pg]);
+    apiFetch('/api/unmanaged/data' + (qs.toString() ? '?' + qs.toString() : ''),{credentials:'same-origin'}).then(async r=>{ const j=await r.json().catch(()=>({})); if(r.status===401){window.location.replace('/login');return;} if(!j.success){setErr(j.message||'Gagal memuat data.');return;} setD(j); }).catch(()=>setErr('Tidak dapat menghubungi server.')); },[pg]);
   const rows=d?.rows||[], down=d?.down||[], total=d?.total??rows.length, page=d?.page||1, perPage=d?.perPage||25;
   return (<div className="stagger space-y-6"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pelanggan</p><h1 className="text-xl font-semibold sm:text-2xl">Unmanaged (PPPoE Aktif Tanpa Data)</h1><p className="text-sm text-muted-foreground">Sesi PPPoE yang aktif di MikroTik tapi belum terdaftar.</p></div>
   {err?<p className="text-sm text-destructive">{err}</p>:null}
@@ -30,7 +31,7 @@ function UnmanagedRemoteButton({ r }: any) {
   async function go() {
     setBusy(true);
     try {
-      const res = await fetch('/api/remote_customer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: r.username, router_id: r.router_id }) });
+      const res = await apiFetch('/api/remote_customer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: r.username, router_id: r.router_id }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || d.success === false) { toast.error(d.message || 'Gagal remote'); }
       else { toast.success(d.message); if (d.url) window.open(d.url, '_blank'); }

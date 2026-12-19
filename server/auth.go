@@ -54,11 +54,12 @@ func loadDotEnv() {
 }
 
 type SessionUser struct {
-	ID          int64           `json:"id"`
-	Username    string          `json:"username"`
-	Name        string          `json:"name"`
-	Role        string          `json:"role"`
-	Permissions map[string]bool `json:"-"`
+	ID             int64           `json:"id"`
+	Username       string          `json:"username"`
+	Name           string          `json:"name"`
+	Role           string          `json:"role"`
+	Permissions    map[string]bool `json:"-"`
+	SessionVersion int64           `json:"-"`
 }
 
 const cookieName = "gobill_session"
@@ -79,7 +80,7 @@ func signPayload(p string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 func createSessionToken(u SessionUser) string {
-	payloadObj := map[string]any{"user": u, "exp": time.Now().Add(7 * 24 * time.Hour).UnixMilli()}
+	payloadObj := map[string]any{"user": u, "exp": time.Now().Add(7 * 24 * time.Hour).UnixMilli(), "sv": u.SessionVersion}
 	b, _ := json.Marshal(payloadObj)
 	payload := base64.RawURLEncoding.EncodeToString(b)
 	return payload + "." + signPayload(payload)
@@ -103,6 +104,7 @@ func verifySessionToken(tok string) *SessionUser {
 	var data struct {
 		User SessionUser `json:"user"`
 		Exp  int64       `json:"exp"`
+		SV   int64       `json:"sv"`
 	}
 	if json.Unmarshal(raw, &data) != nil {
 		return nil
@@ -110,6 +112,7 @@ func verifySessionToken(tok string) *SessionUser {
 	if data.Exp == 0 || data.Exp < time.Now().UnixMilli() {
 		return nil
 	}
+	data.User.SessionVersion = data.SV
 	return &data.User
 }
 func getCurrentUser(r *http.Request) *SessionUser {
@@ -119,21 +122,45 @@ func getCurrentUser(r *http.Request) *SessionUser {
 	}
 	return verifySessionToken(c.Value)
 }
-func freshUser(ctx context.Context, r *http.Request) *SessionUser {
+
+type sessionLookupStatus int
+
+const (
+	sessionLookupOK sessionLookupStatus = iota
+	sessionLookupUnauthenticated
+	sessionLookupUnavailable
+)
+
+func freshUserState(ctx context.Context, r *http.Request) (*SessionUser, sessionLookupStatus) {
 	u := getCurrentUser(r)
 	if u == nil {
-		return nil
+		return nil, sessionLookupUnauthenticated
 	}
-	row, err := queryOne(ctx, "SELECT id, username, name, role, permissions FROM users WHERE id = ?", u.ID)
-	if err != nil || row == nil {
-		return nil
+	row, err := queryOne(ctx, "SELECT id, username, name, role, permissions, session_version FROM users WHERE id = ?", u.ID)
+	if err != nil {
+		return nil, sessionLookupUnavailable
 	}
-	if toStr(row["username"]) != u.Username {
-		return nil
+	if row == nil || toStr(row["username"]) != u.Username || toInt64(row["session_version"]) != u.SessionVersion {
+		return nil, sessionLookupUnauthenticated
 	}
 	role := toStr(row["role"])
 	perms := parsePermissions(role, toStr(row["permissions"]))
-	return &SessionUser{ID: toInt64(row["id"]), Username: toStr(row["username"]), Name: toStr(row["name"]), Role: role, Permissions: perms}
+	return &SessionUser{
+		ID:             toInt64(row["id"]),
+		Username:       toStr(row["username"]),
+		Name:           toStr(row["name"]),
+		Role:           role,
+		Permissions:    perms,
+		SessionVersion: toInt64(row["session_version"]),
+	}, sessionLookupOK
+}
+
+func freshUser(ctx context.Context, r *http.Request) *SessionUser {
+	u, status := freshUserState(ctx, r)
+	if status != sessionLookupOK {
+		return nil
+	}
+	return u
 }
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -146,15 +173,13 @@ func fail(w http.ResponseWriter, status int, msg string) {
 
 // requireUser/Role menulis response & return nil bila gagal
 func requireUser(w http.ResponseWriter, r *http.Request) *SessionUser {
-	u := freshUser(r.Context(), r)
-	if u == nil {
-		// Cookie masih ada & valid tapi lookup DB gagal (Turso lambat/timeout):
-		// ini error server sementara, bukan logout. Jangan paksa user ke /login.
-		if getCurrentUser(r) != nil {
+	u, status := freshUserState(r.Context(), r)
+	if status != sessionLookupOK {
+		if status == sessionLookupUnavailable {
 			fail(w, 503, "Server sibuk, silakan coba lagi.")
-			return nil
+		} else {
+			fail(w, 401, "Session habis. Silakan login ulang.")
 		}
-		fail(w, 401, "Session habis. Silakan login ulang.")
 		return nil
 	}
 	return u
@@ -230,8 +255,8 @@ func validRoles() map[string]bool {
 	return map[string]bool{"super_admin": true, "admin": true, "teknisi": true}
 }
 
-// parsePermissions: JSON array dari kolom users.permissions; kosong/invalid =
-// default per role. Mengembalikan set key yang valid saja.
+// parsePermissions: JSON array dari kolom users.permissions; kosong/null/invalid =
+// default per role. "[]" berarti pengguna tidak memiliki permission apa pun.
 func parsePermissions(role, raw string) map[string]bool {
 	set := map[string]bool{}
 	raw = strings.TrimSpace(raw)
@@ -273,13 +298,13 @@ func hasCapability(u *SessionUser, key string) bool {
 
 // requireCap: seperti requireRole tapi berbasis capability.
 func requireCap(w http.ResponseWriter, r *http.Request, key string) *SessionUser {
-	u := freshUser(r.Context(), r)
-	if u == nil {
-		if getCurrentUser(r) != nil {
+	u, status := freshUserState(r.Context(), r)
+	if status != sessionLookupOK {
+		if status == sessionLookupUnavailable {
 			fail(w, 503, "Server sibuk, silakan coba lagi.")
-			return nil
+		} else {
+			fail(w, 401, "Session habis. Silakan login ulang.")
 		}
-		fail(w, 401, "Session habis. Silakan login ulang.")
 		return nil
 	}
 	if !hasCapability(u, key) {
@@ -290,13 +315,13 @@ func requireCap(w http.ResponseWriter, r *http.Request, key string) *SessionUser
 }
 
 func requireRole(w http.ResponseWriter, r *http.Request, roles ...string) *SessionUser {
-	u := freshUser(r.Context(), r)
-	if u == nil {
-		if getCurrentUser(r) != nil {
+	u, status := freshUserState(r.Context(), r)
+	if status != sessionLookupOK {
+		if status == sessionLookupUnavailable {
 			fail(w, 503, "Server sibuk, silakan coba lagi.")
-			return nil
+		} else {
+			fail(w, 401, "Session habis. Silakan login ulang.")
 		}
-		fail(w, 401, "Session habis. Silakan login ulang.")
 		return nil
 	}
 	ok := false
@@ -322,6 +347,25 @@ func setSessionCookie(w http.ResponseWriter, r *http.Request, u SessionUser) {
 		secure = proto == "https"
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: createSessionToken(u), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: secure, MaxAge: 7 * 24 * 60 * 60})
+}
+
+// refreshSessionCookieAfterUpdate: setelah password/versi sesi berubah, terbitkan
+// ulang cookie untuk sesi yang sedang aktif (sesi lama tetap tercabut).
+func refreshSessionCookieAfterUpdate(ctx context.Context, w http.ResponseWriter, r *http.Request, userID int64) {
+	row, err := queryOne(ctx, "SELECT id, username, name, role, session_version FROM users WHERE id=?", userID)
+	if err != nil || row == nil {
+		if err != nil {
+			log.Printf("[auth] gagal memuat sesi terbaru user %d: %v", userID, err)
+		}
+		return
+	}
+	setSessionCookie(w, r, SessionUser{
+		ID:             toInt64(row["id"]),
+		Username:       toStr(row["username"]),
+		Name:           toStr(row["name"]),
+		Role:           toStr(row["role"]),
+		SessionVersion: toInt64(row["session_version"]),
+	})
 }
 func clearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
