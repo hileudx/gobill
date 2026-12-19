@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -43,19 +46,40 @@ func csrfGuard(next http.Handler) http.Handler {
 
 func staticHandler() http.Handler {
 	root := filepath.Join(cwd(), "out")
-	fs := http.FileServer(http.Dir(root))
-	index := filepath.Join(root, "index.html")
+	disk := http.FileServer(http.Dir(root))
+	embedded := embeddedWebFS()
+	var embeddedServer http.Handler
+	var index []byte
+	if embedded != nil {
+		embeddedServer = http.FileServer(http.FS(embedded))
+		index, _ = fs.ReadFile(embedded, "index.html")
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		// ponytail: Vite SPA — semua route non-API tanpa ekstensi disajikan index.html.
 		// /api/* dan path berekstensi tetap 404 bila tidak ada, agar tidak menertelan error API/aset.
 		if p == "/" || (!strings.HasPrefix(p, "/api/") && !strings.Contains(pathBase(p), ".")) {
-			if _, err := os.Stat(index); err == nil {
-				http.ServeFile(w, r, index)
+			if len(index) > 0 {
+				http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(index))
+				return
+			}
+			// Fallback development: jalankan binary dari repo dengan hasil `out/` lama.
+			indexPath := filepath.Join(root, "index.html")
+			if _, err := os.Stat(indexPath); err == nil {
+				http.ServeFile(w, r, indexPath)
 				return
 			}
 		}
-		fs.ServeHTTP(w, r)
+		if embeddedServer != nil {
+			name := strings.TrimPrefix(path.Clean(p), "/")
+			if name != "" {
+				if _, err := fs.Stat(embedded, name); err == nil {
+					embeddedServer.ServeHTTP(w, r)
+					return
+				}
+			}
+		}
+		disk.ServeHTTP(w, r)
 	})
 }
 

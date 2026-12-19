@@ -1,5 +1,6 @@
 node_modules
 out
+server/webdist
 gobill-go-bin
 gobill.zip
 data

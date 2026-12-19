@@ -1,5 +1,7 @@
 node_modules/
 out/
+server/webdist/*
+!server/webdist/.gitkeep
 data/
 archive/
 supabase/

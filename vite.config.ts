@@ -1,4 +1,5 @@
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -6,9 +7,20 @@ import tailwindcss from '@tailwindcss/vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// ponytail: outDir tetap 'out' agar binary Go (cwd/out) tanpa perubahan path; SPA fallback ditangani Go.
+// Build frontend langsung ke folder yang di-embed oleh binary Go.
+// .gitkeep dipulihkan setelah Vite mengosongkan outDir agar `go test` tetap
+// bisa dikompilasi pada checkout baru tanpa hasil build frontend.
+const keepEmbedPlaceholder = {
+  name: 'keep-webdist-placeholder',
+  closeBundle() {
+    const dir = path.resolve(__dirname, 'server/webdist');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '.gitkeep'), '');
+  },
+};
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), keepEmbedPlaceholder],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, '.'),
@@ -16,7 +28,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
   },
   build: {
-    outDir: 'out',
+    outDir: 'server/webdist',
     emptyOutDir: true,
   },
   server: {

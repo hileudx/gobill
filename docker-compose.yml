@@ -1,7 +1,10 @@
 services:
   gobill:
+    # Produksi: image di-build GitHub Actions lalu ditarik dari GHCR.
+    #   docker compose pull && docker compose up -d --no-build
+    # Build lokal tetap bisa: docker compose up -d --build
+    image: ghcr.io/hileudx/gobill:latest
     build: .
-    image: gobill:latest
     container_name: gobill
     restart: unless-stopped
     env_file: .env

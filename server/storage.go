@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime"
 	"net/http"
 	"net/url"
@@ -233,6 +234,7 @@ func assetContentType(name string) (string, bool) {
 }
 
 func assetsImgHandler() http.Handler {
+	embedded := embeddedWebFS()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		name := path.Base(strings.TrimPrefix(r.URL.Path, "/assets/img/"))
@@ -270,6 +272,15 @@ func assetsImgHandler() http.Handler {
 				w.Header().Set("Content-Type", mimeType)
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 				http.ServeFile(w, r, full)
+				return
+			}
+		}
+		// Logo/aset bawaan hasil build Vite tersedia di dalam binary.
+		if embedded != nil {
+			if b, err := fs.ReadFile(embedded, path.Join("assets", "img", name)); err == nil {
+				w.Header().Set("Content-Type", mimeType)
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				_, _ = w.Write(b)
 				return
 			}
 		}
