@@ -32,15 +32,16 @@ function buildGroups(user: any) {
   if (can('customers.import')) pelanggan.push({ href: '/customers/import', label: 'Impor Pelanggan', icon: Upload });
   pelanggan.push({ href: '/unmanaged', label: 'Unmanaged', icon: EyeOff });
   if (pelanggan.length) groups.push({ label: 'Pelanggan', items: pelanggan });
-  const keuangan: any[] = [
+  const keuangan: any[] = [];
+  if (can('invoices.view')) keuangan.push(
     { href: '/invoices?filter=berjalan', label: 'Tagihan Berjalan', badge: user?.invoiceCounts?.berjalan, icon: Receipt, active: (p: string, s: string) => p === '/invoices' && s.includes('filter=berjalan') },
     { href: '/invoices?filter=lunas', label: 'Tagihan Lunas', icon: CircleCheck, active: (p: string, s: string) => p === '/invoices' && s.includes('filter=lunas') },
     { href: '/invoices?filter=nunggak', label: 'Tagihan Nunggak', badge: user?.invoiceCounts?.nunggak, icon: TriangleAlert, active: (p: string, s: string) => p === '/invoices' && s.includes('filter=nunggak') },
-  ];
+  );
   if (can('invoices.mass')) keuangan.push(
     { href: '/invoices/mass', label: 'Buat tagihan', icon: Banknote },
   );
-  groups.push({ label: 'Keuangan', items: keuangan });
+  if (keuangan.length) groups.push({ label: 'Keuangan', items: keuangan });
   const pengaturan: any[] = [];
   if (can('routers.view')) pengaturan.push({ href: '/routers', label: 'Router', icon: Network });
   if (can('packages.view')) pengaturan.push({ href: '/packages', label: 'Paket', icon: Package });
