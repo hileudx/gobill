@@ -1,0 +1,389 @@
+import path from 'node:path';
+import fs from 'node:fs';
+import { createClient, type Client } from '@libsql/client';
+import pg from 'pg';
+import bcrypt from 'bcryptjs';
+
+type Row = Record<string, any>;
+
+let usePG = false;
+let pgPool: pg.Pool | null = null;
+let sqlite: Client | null = null;
+let tursoMode = false;
+let inited = false;
+let initPromise: Promise<void> | null = null;
+
+function cwd() { return process.cwd(); }
+
+export function isTurso() { return tursoMode; }
+export function isPg() { return usePG; }
+
+function normalizeTursoUrl(raw: string) {
+  let s = raw.trim();
+  for (const p of ['libsql://', 'turso://']) {
+    if (s.startsWith(p)) { s = 'https://' + s.slice(p.length); break; }
+  }
+  return s.replace(/\/+$/, '');
+}
+
+function toPg(sql: string): string {
+  const conv: Array<[RegExp, string]> = [
+    [/\bdatetime\('now',[ \t]*'localtime',[ \t]*'\+'[ \t]*\|\|[ \t]*\?[ \t]*\|\|[ \t]*'[ \t]*(\w+)'\)/gi, "(now() + (($1)::int) * interval '1 $1')"],
+    [/\bdate\('now',[ \t]*'localtime',[ \t]*'\+?'[ \t]*\|\|[ \t]*\?[ \t]*\|\|[ \t]*'[ \t]*day'\)/gi, "(current_date + (?::int))"],
+    [/\bdatetime\('now',[ \t]*'localtime',[ \t]*'\+[ \t]*15 minutes'\)/gi, "(now() + interval '15 minutes')"],
+    [/\bdate\('now',[ \t]*'localtime'[ \t]*,[ \t]*'\+[ \t]*15 minutes'\)/gi, "(current_date + 15)"],
+    [/\bdatetime\('now',[ \t]*'localtime',[ \t]*'\+([0-9]+) (minutes|hours|days)'\)/gi, "(now() + interval '$1 $2')"],
+    [/\bdatetime\('now',[ \t]*'localtime'\)/gi, 'now()'],
+    [/\bdatetime\('now'\)/gi, 'now()'],
+    [/\bdate\('now',[ \t]*'localtime'\)/gi, 'current_date'],
+    [/\bdate\(\s*'now'\s*,\s*'localtime'\s*,[^)]*\)/gi, 'current_date'],
+    [/\bdatetime\('now',[ \t]*'localtime',[ \t]*'\+?([0-9]+) (\w+)'\)/gi, "(now() + interval '$1 $2')"],
+    [/\bdatetime\(\s*'now'\s*,\s*'localtime'\s*,[^)]*\)/gi, 'now()'],
+    [/\bdatetime\((\w+)\)/gi, '($1)::timestamptz'],
+    [/\bINSERT OR IGNORE INTO\b/gi, 'INSERT INTO'],
+    [/\bINSERT OR REPLACE INTO\b/gi, 'INSERT INTO'],
+  ];
+  let s = sql;
+  for (const [re, rep] of conv) s = s.replace(re, rep);
+  return s;
+}
+
+function toSqlite(sql: string): string {
+  return sql.replace(/\bilike\b/gi, 'LIKE');
+}
+
+function numbered(sql: string, params: any[]): { text: string; values: any[] } {
+  let out = '';
+  let idx = 0;
+  const values: any[] = [];
+  let inStr = false;
+  for (let i = 0; i < sql.length; i++) {
+    const c = sql[i];
+    if (inStr) {
+      out += c;
+      if (c === "'") {
+        if (sql[i + 1] === "'") { out += sql[i + 1]; i++; }
+        else inStr = false;
+      }
+      continue;
+    }
+    if (c === "'") { inStr = true; out += c; continue; }
+    if (c === '?') {
+      idx++;
+      out += '$' + idx;
+      values.push(idx - 1 < params.length ? params[idx - 1] : null);
+      continue;
+    }
+    out += c;
+  }
+  return { text: out, values };
+}
+
+function plain(v: any): any {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'bigint') {
+    const n = Number(v);
+    return Number.isSafeInteger(n) ? n : v.toString();
+  }
+  if (v instanceof Date) return v.toISOString().replace('T', ' ').replace('Z', '').slice(0, 19);
+  if (Buffer.isBuffer(v)) return v.toString('utf8');
+  if (typeof v === 'object' && v !== null && 'value' in v && 'valid' in v) {
+    // pg numeric-like
+    return (v as any).valid ? Number((v as any).value) : null;
+  }
+  return v;
+}
+
+function normalizeRow(row: any): Row {
+  const out: Row = {};
+  for (const [k, v] of Object.entries(row || {})) out[k] = plain(v);
+  return out;
+}
+
+export async function openDB() {
+  if (sqlite || pgPool) return;
+  const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
+  const forceSqlite = process.env.GOBILL_FORCE_SQLITE === '1';
+  if (tursoUrl && !forceSqlite) {
+    const token = process.env.TURSO_AUTH_TOKEN;
+    if (!token) throw new Error('TURSO_DATABASE_URL disetel tapi TURSO_AUTH_TOKEN kosong');
+    const url = normalizeTursoUrl(tursoUrl);
+    sqlite = createClient({ url, authToken: token });
+    tursoMode = true;
+    usePG = false;
+    console.log('[db] Turso aktif:', url);
+    return;
+  }
+  const dbUrl = !forceSqlite ? (process.env.SUPABASE_DB_URL || process.env.DATABASE_URL || '') : '';
+  if (dbUrl) {
+    usePG = true;
+    tursoMode = false;
+    pgPool = new pg.Pool({ connectionString: dbUrl });
+    console.log('[db] Postgres aktif');
+    return;
+  }
+  const dataDir = path.resolve(process.env.GOBILL_DATA_DIR || path.join(cwd(), 'data'));
+  fs.mkdirSync(dataDir, { recursive: true });
+  const dbPath = path.join(dataDir, 'gobill.sqlite');
+  sqlite = createClient({ url: 'file:' + dbPath });
+  tursoMode = false;
+  usePG = false;
+  console.log('[db] SQLite lokal:', dbPath);
+}
+
+export async function queryAll(sqlText: string, params: any[] = [], internal = false): Promise<Row[]> {
+  if (!internal) await ensureDb();
+  if (usePG && pgPool) {
+    const { text, values } = numbered(toPg(sqlText), params);
+    const res = await pgPool.query(text, values);
+    return res.rows.map(normalizeRow);
+  }
+  const res = await sqlite!.execute({ sql: toSqlite(sqlText), args: params as any[] });
+  return res.rows.map((r: any) => {
+    const out: Row = {};
+    // libsql returns objects keyed by column names
+    for (const k of Object.keys(r)) out[k] = plain((r as any)[k]);
+    return out;
+  });
+}
+
+export async function queryOne(sqlText: string, params: any[] = [], internal = false): Promise<Row | null> {
+  const rows = await queryAll(sqlText, params, internal);
+  return rows[0] ?? null;
+}
+
+export async function queryExec(sqlText: string, params: any[] = [], internal = false): Promise<{ lastInsertId: number; changes: number }> {
+  if (!internal) await ensureDb();
+  if (usePG && pgPool) {
+    let s = toPg(sqlText);
+    const isInsert = /^\s*insert\b/i.test(s);
+    if (isInsert && !/\breturning\b/i.test(s)) s += ' RETURNING *';
+    const { text, values } = numbered(s, params);
+    const res = await pgPool.query(text, values);
+    let lastInsertId = 0;
+    if (res.rows && res.rows.length > 0) {
+      const row = res.rows[0] as any;
+      if (row && row.id != null) lastInsertId = Number(row.id);
+    }
+    const changes = typeof res.rowCount === 'number' ? res.rowCount : (res.rows?.length || 0);
+    return { lastInsertId, changes };
+  }
+  const res = await sqlite!.execute({ sql: toSqlite(sqlText), args: params as any[] });
+  const lastInsertId = res.lastInsertRowid != null ? Number(res.lastInsertRowid) : 0;
+  const changes = Number(res.rowsAffected ?? 0);
+  return { lastInsertId, changes };
+}
+
+export async function txExec(sqls: any[][]): Promise<void> {
+  await ensureDb();
+  if (usePG && pgPool) {
+    const client = await pgPool.connect();
+    try {
+      await client.query('BEGIN');
+      for (const item of sqls) {
+        if (!item || item.length === 0) continue;
+        const [sqlText, ...params] = item;
+        const { text, values } = numbered(toPg(String(sqlText)), params);
+        await client.query(text, values);
+      }
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+    return;
+  }
+  // libsql transaction
+  const tx = await sqlite!.transaction('write');
+  try {
+    for (const item of sqls) {
+      if (!item || item.length === 0) continue;
+      const [sqlText, ...params] = item;
+      await tx.execute({ sql: toSqlite(String(sqlText)), args: params as any[] });
+    }
+    await tx.commit();
+  } catch (e) {
+    await tx.rollback();
+    throw e;
+  }
+}
+
+export async function txExecResult(sqls: any[][]): Promise<number[]> {
+  await ensureDb();
+  if (usePG && pgPool) {
+    const client = await pgPool.connect();
+    try {
+      await client.query('BEGIN');
+      const out: number[] = [];
+      for (const item of sqls) {
+        if (!item || item.length === 0) { out.push(0); continue; }
+        const [sqlText, ...params] = item;
+        const { text, values } = numbered(toPg(String(sqlText)), params);
+        const r = await client.query(text, values);
+        out.push(r.rowCount ?? 0);
+      }
+      await client.query('COMMIT');
+      return out;
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+  const tx = await sqlite!.transaction('write');
+  try {
+    const out: number[] = [];
+    for (const item of sqls) {
+      if (!item || item.length === 0) { out.push(0); continue; }
+      const [sqlText, ...params] = item;
+      const r = await tx.execute({ sql: toSqlite(String(sqlText)), args: params as any[] });
+      out.push(Number(r.rowsAffected ?? 0));
+    }
+    await tx.commit();
+    return out;
+  } catch (e) {
+    await tx.rollback();
+    throw e;
+  }
+}
+
+export async function getSetting(key: string, def = ''): Promise<string> {
+  const row = await queryOne('SELECT nilai FROM settings WHERE kunci = ?', [key]);
+  if (!row || row.nilai == null) return def;
+  return String(row.nilai);
+}
+export async function saveSetting(key: string, value: string) {
+  await queryExec('INSERT INTO settings (kunci, nilai) VALUES (?,?) ON CONFLICT(kunci) DO UPDATE SET nilai=excluded.nilai', [key, value]);
+}
+
+export const defaultSettings: Record<string, string> = {
+  wa_enabled: '0',
+  wa_api_url: 'http://127.0.0.1:3000',
+  wa_api_token: '',
+  wa_device_id: '',
+  wa_delay_detik: '15',
+  wa_jitter_detik: '10',
+  wa_max_per_run: '20',
+  wa_jam_mulai: '07:00',
+  wa_jam_selesai: '21:00',
+  wa_public_base: '',
+  wa_kwitansi_image: '1',
+};
+
+async function initDb() {
+  await openDB();
+  if (usePG) {
+    // Mode Postgres: skema diasumsikan sudah ada; cukup seed admin & default settings bila kosong.
+    const c = await queryOne('SELECT COUNT(*) as c FROM users', [], true);
+    if (c && Number(c.c) === 0) {
+      const pw = process.env.ADMIN_PASSWORD;
+      if (pw) {
+        const hash = await bcrypt.hash(pw, 10);
+        await queryExec('INSERT INTO users (username,password,name,role) VALUES (?,?,?,?)', ['admin', hash, 'Super Admin', 'super_admin'], true);
+        console.log('[init] Default user created: admin (password dari env ADMIN_PASSWORD)');
+      } else {
+        console.log('[init] Tabel users kosong dan ADMIN_PASSWORD tidak diset — user awal tidak dibuat.');
+      }
+    }
+    await queryExec("ALTER TABLE customers ADD COLUMN IF NOT EXISTS foto_rumah TEXT", [], true).catch(() => {});
+    await queryExec("ALTER TABLE payments ADD COLUMN IF NOT EXISTS metode TEXT DEFAULT ''", [], true).catch(() => {});
+    await queryExec("ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version BIGINT NOT NULL DEFAULT 0", [], true).catch(() => {});
+    await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_customer_periode ON invoices(customer_id, periode_bulan)', [], true).catch(() => {});
+    for (const [k, v] of Object.entries(defaultSettings)) {
+      await queryExec('INSERT INTO settings (kunci,nilai) VALUES (?,?) ON CONFLICT(kunci) DO NOTHING', [k, v], true).catch(() => {});
+    }
+    return;
+  }
+
+  // SQLite / Turso
+  const stmts = [
+    `CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL,
+      name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'super_admin' CHECK(role IN ('super_admin','admin','teknisi')), permissions TEXT NOT NULL DEFAULT '',
+      session_version INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE TABLE IF NOT EXISTS routers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, lokasi_site TEXT, ip_address TEXT NOT NULL, api_username TEXT NOT NULL,
+      api_password TEXT NOT NULL DEFAULT '', api_port INTEGER NOT NULL DEFAULT 8728, status TEXT DEFAULT 'unknown',
+      last_check TEXT, remote_port INTEGER DEFAULT 22
+    )`,
+    `CREATE TABLE IF NOT EXISTS packages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, nama_paket TEXT NOT NULL, harga REAL NOT NULL DEFAULT 0,
+      profile_mikrotik TEXT NOT NULL DEFAULT 'default'
+    )`,
+    `CREATE TABLE IF NOT EXISTS customers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, nama_pelanggan TEXT NOT NULL, alamat TEXT, whatsapp TEXT, pppoe_username TEXT,
+      router_id INTEGER REFERENCES routers(id) ON DELETE SET NULL, package_id INTEGER REFERENCES packages(id) ON DELETE SET NULL,
+      status TEXT NOT NULL DEFAULT 'aktif' CHECK(status IN ('aktif','isolir')), status_koneksi TEXT DEFAULT 'offline',
+      ip TEXT, last_seen TEXT, foto_rumah TEXT, created_at TEXT DEFAULT (datetime('now','localtime'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS invoices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, nomor_tagihan TEXT NOT NULL UNIQUE,
+      customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE, periode_bulan TEXT NOT NULL,
+      total_tagihan REAL NOT NULL DEFAULT 0, tanggal_dibuat TEXT, batas_bayar TEXT, tanggal_lunas TEXT,
+      status TEXT NOT NULL DEFAULT 'unpaid'
+    )`,
+    `CREATE TABLE IF NOT EXISTS payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+      nominal_bayar REAL NOT NULL DEFAULT 0, tanggal_bayar TEXT,
+      diproses_oleh INTEGER REFERENCES users(id) ON DELETE SET NULL, keterangan TEXT, metode TEXT DEFAULT ''
+    )`,
+    `CREATE TABLE IF NOT EXISTS settings (kunci TEXT PRIMARY KEY, nilai TEXT)`,
+    `CREATE TABLE IF NOT EXISTS wa_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, tipe TEXT, target TEXT, pesan TEXT, status TEXT,
+      respon TEXT, created_at TEXT DEFAULT (datetime('now','localtime'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS wa_queue (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, tipe TEXT, target TEXT, pesan TEXT,
+      status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, respon TEXT,
+      scheduled_at TEXT DEFAULT (datetime('now','localtime')), sent_at TEXT, created_at TEXT DEFAULT (datetime('now','localtime'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS odp (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, nama_odp TEXT NOT NULL, koordinat TEXT, latitude REAL, longitude REAL,
+      created_at TEXT DEFAULT (datetime('now','localtime'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS olts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, nama_olt TEXT NOT NULL, lokasi TEXT, url_remote TEXT,
+      created_at TEXT DEFAULT (datetime('now','localtime'))
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_customers_status ON customers(status)`,
+    `CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices(customer_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_invoices_periode ON invoices(periode_bulan)`,
+    `CREATE INDEX IF NOT EXISTS idx_wa_queue_status ON wa_queue(status, scheduled_at)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_customer_periode ON invoices(customer_id, periode_bulan)`,
+  ];
+  for (const s of stmts) await sqlite!.execute(s);
+  await sqlite!.execute("ALTER TABLE users ADD COLUMN permissions TEXT NOT NULL DEFAULT ''").catch(() => {});
+  await sqlite!.execute("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0").catch(() => {});
+  await sqlite!.execute("ALTER TABLE customers ADD COLUMN foto_rumah TEXT").catch(() => {});
+  await sqlite!.execute("ALTER TABLE payments ADD COLUMN metode TEXT DEFAULT ''").catch(() => {});
+
+  const c = await queryOne('SELECT COUNT(*) as c FROM users', [], true);
+  if (c && Number(c.c) === 0) {
+    const pw = process.env.ADMIN_PASSWORD;
+    if (pw) {
+      const hash = await bcrypt.hash(pw, 10);
+      await queryExec('INSERT INTO users (username,password,name,role) VALUES (?,?,?,?)', ['admin', hash, 'Super Admin', 'super_admin'], true);
+      console.log('[init] Default user created: admin (password dari env ADMIN_PASSWORD)');
+    } else if (process.env.GOBILL_SEED_ADMIN123 === '1') {
+      const hash = await bcrypt.hash('admin123', 10);
+      await queryExec('INSERT INTO users (username,password,name,role) VALUES (?,?,?,?)', ['admin', hash, 'Super Admin', 'super_admin'], true);
+    } else {
+      console.log('[init] Tabel users kosong dan ADMIN_PASSWORD tidak diset — user awal tidak dibuat.');
+    }
+  }
+  for (const [k, v] of Object.entries(defaultSettings)) {
+    await queryExec('INSERT OR IGNORE INTO settings (kunci,nilai) VALUES (?,?)', [k, v], true);
+  }
+}
+
+export async function ensureDb() {
+  if (inited) return;
+  if (!initPromise) {
+    initPromise = initDb().then(() => { inited = true; }).catch((e) => { initPromise = null; throw e; });
+  }
+  await initPromise;
+}

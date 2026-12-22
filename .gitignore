@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+data/
+archive/
+supabase/
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
