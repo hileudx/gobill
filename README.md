@@ -42,7 +42,26 @@ TURSO_AUTH_TOKEN=<token>
 # Di belakang reverse proxy TLS:
 # TRUST_PROXY=1
 # COOKIE_SECURE=1
+
+# IP server sebagaimana terlihat MikroTik, untuk src-address rule NAT
+# remote modem (opsional, sangat disarankan):
+# GOBILL_SERVER_IP=10.0.0.5
 ```
+
+## Remote modem pelanggan
+
+Remote dibuka lewat proxy GoBill (bukan URL langsung ke router). Sesi
+berlaku 5 menit dan diperpanjang saat aktif, maksimal 30 menit. Bila
+server tidak bisa menjangkau modem langsung, rule dst-nat
+`BILLING-REMOTE` diaktifkan hanya selama sesi — dibatasi
+`src-address` ke `GOBILL_SERVER_IP` bila env itu diset — lalu
+dimatikan saat **Selesai Remote**, saat sesi kedaluwarsa, dan disapu
+saat server start (orphan akibat restart). Port remote default
+**18080**; port <1024 dan port layanan dikenal (22, 8291, 8728,
+7547, dll) ditolak. Router lama berport berbahaya tetap bisa diedit
+field lain, tetapi remote-nya ditolak sampai portnya diganti.
+Lock sesi remote in-memory: jalankan **satu instance** GoBill per
+router.
 
 Login awal mengikuti seed di database (`ADMIN_PASSWORD` / `GOBILL_SEED_ADMIN123=1` bila tabel users kosong).
 

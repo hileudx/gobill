@@ -1,7 +1,9 @@
 node_modules/
 .next/
 out/
-data/
+# Hanya folder data runtime di root; tanpa anchor, pola ini ikut
+# mengabaikan app/api/**/data/route.ts sehingga endpoint tidak ter-commit.
+/data/
 archive/
 supabase/
 .env

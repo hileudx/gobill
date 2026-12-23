@@ -28,16 +28,24 @@ function Inner(){
   </CardContent></Card></div>);
 }
 function UnmanagedRemoteButton({ r }: any) {
-  const [busy, setBusy] = React.useState(false);
+  const [busy, setBusy] = React.useState(false); const [activeRouter, setActiveRouter] = React.useState(null);
   async function go() {
     setBusy(true);
     try {
       const res = await apiFetch('/api/remote_customer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: r.username, router_id: r.router_id }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || d.success === false) { toast.error(d.message || 'Gagal remote'); }
-      else { toast.success(d.message); if (d.url) window.open(d.url, '_blank'); }
+      else { toast.success(d.message); setActiveRouter(d.router_id || null); if (d.url) window.open(d.url, '_blank', 'noopener,noreferrer'); }
     } catch { toast.error('Gagal menghubungi server'); } finally { setBusy(false); }
   }
-  return (<Button type="button" variant="outline" size="sm" className="shrink-0" title="Remote modem pelanggan" onClick={go} disabled={busy}><MonitorSmartphone className="mr-1.5 h-3.5 w-3.5" />{busy ? 'Menghubungkan…' : 'Remote'}</Button>);
+  async function release() {
+    try {
+      const res = await apiFetch('/api/remote_release', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ router_id: activeRouter }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d.success === false) { toast.error(d.message || 'Gagal melepas remote'); }
+      else { toast.success(d.message); setActiveRouter(null); }
+    } catch { toast.error('Gagal menghubungi server'); }
+  }
+  return (<span className="inline-flex items-center gap-1.5"><Button type="button" variant="outline" size="sm" className="shrink-0" title="Remote modem pelanggan" onClick={go} disabled={busy}><MonitorSmartphone className="mr-1.5 h-3.5 w-3.5" />{busy ? 'Menghubungkan…' : 'Remote'}</Button>{activeRouter ? <Button type="button" variant="ghost" size="sm" className="shrink-0" title="Selesai remote: lepas lock dan matikan rule NAT" onClick={release}>Selesai</Button> : null}</span>);
 }
 export default function Page(){ return <React.Suspense fallback={<p className="text-sm text-muted-foreground">Memuat…</p>}><Inner/></React.Suspense>; }

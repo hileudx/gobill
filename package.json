@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build && node scripts/prepare-standalone.mjs",
     "start": "node scripts/start-standalone.mjs",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "check:endpoints": "node scripts/check-ui-endpoints.mjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",

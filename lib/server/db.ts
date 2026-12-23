@@ -250,6 +250,85 @@ export async function txExecResult(sqls: any[][]): Promise<number[]> {
   }
 }
 
+// Transaksi interaktif: fn menerima handle query/exec yang semuanya berjalan
+// di transaksi yang sama, berurutan (setiap statement di-await), dan kegagalan
+// apa pun me-rollback seluruh transaksi. Dipakai untuk cek-lalu-tulis yang
+// harus atomik (mis. pelunasan tagihan), yang tidak bisa dinyatakan sebagai
+// daftar statement tetap txExec/txExecResult karena keputusannya bergantung
+// pada hasil baca di dalam transaksi.
+// - Postgres: satu client dari pool, BEGIN ... COMMIT/ROLLBACK eksplisit.
+//   Pemanggil yang butuh serialisasi per baris harus mengunci barisnya
+//   (SELECT ... FOR UPDATE); READ COMMITTED saja tidak cukup untuk
+//   cek-lalu-tulis.
+// - SQLite lokal & Turso (libsql): transaction('write') = BEGIN IMMEDIATE,
+//   kunci tulis dipegang selama transaksi sehingga penulis lain tidak bisa
+//   menyela di antara cek dan tulis (mereka menunggu atau kena busy/locked).
+// fn hanya boleh berisi operasi DB pada handle tx: bila COMMIT gagal atau
+// pemanggil me-retry, fn bisa berjalan ulang, jadi efek samping di luar DB
+// (jaringan, WA, dsb.) harus dilakukan setelah txRun kembali.
+export type Tx = {
+  queryAll: (sqlText: string, params?: any[]) => Promise<Row[]>;
+  queryOne: (sqlText: string, params?: any[]) => Promise<Row | null>;
+  exec: (sqlText: string, params?: any[]) => Promise<{ changes: number }>;
+};
+
+export async function txRun<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+  await ensureDb();
+  if (usePG && pgPool) {
+    const client = await pgPool.connect();
+    try {
+      await client.query('BEGIN');
+      const queryAll = async (sqlText: string, params: any[] = []): Promise<Row[]> => {
+        const { text, values } = numbered(toPg(sqlText), params);
+        const res = await client.query(text, values);
+        return res.rows.map(normalizeRow);
+      };
+      const tx: Tx = {
+        queryAll,
+        queryOne: async (sqlText, params = []) => (await queryAll(sqlText, params))[0] ?? null,
+        exec: async (sqlText, params = []) => {
+          const { text, values } = numbered(toPg(sqlText), params);
+          const res = await client.query(text, values);
+          return { changes: res.rowCount ?? 0 };
+        },
+      };
+      const out = await fn(tx);
+      await client.query('COMMIT');
+      return out;
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+  const tx0 = await sqlite!.transaction('write');
+  try {
+    const queryAll = async (sqlText: string, params: any[] = []): Promise<Row[]> => {
+      const res = await tx0.execute({ sql: toSqlite(sqlText), args: params as any[] });
+      return res.rows.map((r: any) => {
+        const out: Row = {};
+        for (const k of Object.keys(r)) out[k] = plain((r as any)[k]);
+        return out;
+      });
+    };
+    const tx: Tx = {
+      queryAll,
+      queryOne: async (sqlText, params = []) => (await queryAll(sqlText, params))[0] ?? null,
+      exec: async (sqlText, params = []) => {
+        const res = await tx0.execute({ sql: toSqlite(sqlText), args: params as any[] });
+        return { changes: Number(res.rowsAffected ?? 0) };
+      },
+    };
+    const out = await fn(tx);
+    await tx0.commit();
+    return out;
+  } catch (e) {
+    await tx0.rollback().catch(() => {});
+    throw e;
+  }
+}
+
 export async function getSetting(key: string, def = ''): Promise<string> {
   const row = await queryOne('SELECT nilai FROM settings WHERE kunci = ?', [key]);
   if (!row || row.nilai == null) return def;
@@ -301,6 +380,14 @@ async function initDb() {
     )`, [], true).catch(() => {});
     await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_hotspot_router_username ON hotspot_vouchers(router_id, username)', [], true).catch(() => {});
     await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_customer_periode ON invoices(customer_id, periode_bulan)', [], true).catch(() => {});
+    // Satu baris payments per tagihan (pelunasan penuh; tidak ada pembayaran
+    // parsial di aplikasi ini). Ini pagar terakhir anti pembayaran ganda di
+    // samping transaksi kondisional di pay_invoice. Sengaja toleran-gagal:
+    // data duplikat lama tidak boleh membuat init DB gagal total, tapi
+    // kegagalannya tidak boleh diam — tanpa index ini jaminannya hilang.
+    await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_invoice ON payments(invoice_id)', [], true).catch((e: any) => {
+      console.warn(`[init] PERINGATAN: index unik uq_payments_invoice gagal dibuat (${e?.message || e}). Kemungkinan ada payments duplikat lama untuk invoice_id yang sama, sehingga perlindungan anti pembayaran ganda dari index TIDAK aktif (transaksi kondisional pay_invoice tetap berjalan). Periksa: SELECT invoice_id, COUNT(*) AS c FROM payments GROUP BY invoice_id HAVING COUNT(*) > 1; — backup dulu, hapus baris duplikat yang salah (sisakan satu yang benar per tagihan), lalu restart aplikasi agar index dibuat.`);
+    });
     for (const [k, v] of Object.entries(defaultSettings)) {
       await queryExec('INSERT INTO settings (kunci,nilai) VALUES (?,?) ON CONFLICT(kunci) DO NOTHING', [k, v], true).catch(() => {});
     }
@@ -317,7 +404,7 @@ async function initDb() {
     `CREATE TABLE IF NOT EXISTS routers (
       id INTEGER PRIMARY KEY AUTOINCREMENT, lokasi_site TEXT, ip_address TEXT NOT NULL, api_username TEXT NOT NULL,
       api_password TEXT NOT NULL DEFAULT '', api_port INTEGER NOT NULL DEFAULT 8728, status TEXT DEFAULT 'unknown',
-      last_check TEXT, remote_port INTEGER DEFAULT 22
+      last_check TEXT, remote_port INTEGER DEFAULT 18080
     )`,
     `CREATE TABLE IF NOT EXISTS packages (
       id INTEGER PRIMARY KEY AUTOINCREMENT, nama_paket TEXT NOT NULL, harga REAL NOT NULL DEFAULT 0,
@@ -381,6 +468,15 @@ async function initDb() {
   await sqlite!.execute("ALTER TABLE payments ADD COLUMN metode TEXT DEFAULT ''").catch(() => {});
   await sqlite!.execute("ALTER TABLE packages ADD COLUMN tipe TEXT NOT NULL DEFAULT 'pppoe'").catch(() => {});
   await sqlite!.execute("ALTER TABLE packages ADD COLUMN durasi TEXT NOT NULL DEFAULT ''").catch(() => {});
+  // Satu baris payments per tagihan (pelunasan penuh; tidak ada pembayaran
+  // parsial di aplikasi ini). Pagar terakhir anti pembayaran ganda di samping
+  // transaksi kondisional di pay_invoice. Di luar loop stmts di atas dan
+  // sengaja toleran-gagal: duplikat lama tidak boleh membuat init DB gagal
+  // total, tapi kegagalannya tidak boleh diam — tanpa index ini jaminannya
+  // hilang.
+  await sqlite!.execute('CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_invoice ON payments(invoice_id)').catch((e: any) => {
+    console.warn(`[init] PERINGATAN: index unik uq_payments_invoice gagal dibuat (${e?.message || e}). Kemungkinan ada payments duplikat lama untuk invoice_id yang sama, sehingga perlindungan anti pembayaran ganda dari index TIDAK aktif (transaksi kondisional pay_invoice tetap berjalan). Periksa: SELECT invoice_id, COUNT(*) AS c FROM payments GROUP BY invoice_id HAVING COUNT(*) > 1; — backup dulu, hapus baris duplikat yang salah (sisakan satu yang benar per tagihan), lalu restart aplikasi agar index dibuat.`);
+  });
 
   const c = await queryOne('SELECT COUNT(*) as c FROM users', [], true);
   if (c && Number(c.c) === 0) {
