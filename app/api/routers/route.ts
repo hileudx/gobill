@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { queryExec, queryOne } from '@/lib/server/db';
 import { encryptPassword, fail, ok, requireCap } from '@/lib/server/auth';
+import { DEFAULT_REMOTE_PORT, remotePortError } from '@/lib/server/remote';
 
 export async function POST(req: NextRequest) {
   const u = await requireCap(req, 'routers.manage');
@@ -12,8 +13,33 @@ export async function POST(req: NextRequest) {
   const user = String(b.api_username || b.username || '').trim();
   const pass = String(b.api_password || b.password || '');
   const apiPort = Number(b.api_port || b.port || 8728);
-  const remotePort = Number(b.remote_port || 22);
   if (!lokasi || !ip || !user) return fail('Lokasi, IP, dan username wajib diisi.', 400);
+  // Port remote: default 18080 untuk router baru. Router lama yang
+  // portnya tidak diubah tidak divalidasi ulang (edit field lain
+  // tidak terkunci), tetapi begitu port diubah nilainya harus aman;
+  // startRemote menolak memakai port lama yang berbahaya (mis. 22).
+  let remotePort = b.remote_port === undefined || b.remote_port === null || b.remote_port === ''
+    ? DEFAULT_REMOTE_PORT : Number(b.remote_port);
+  try {
+    if (id) {
+      const existing = await queryOne('SELECT remote_port FROM routers WHERE id=?', [id]);
+      if (!existing) return fail('Router tidak ditemukan.', 404);
+      if (b.remote_port === undefined || b.remote_port === null || b.remote_port === '')
+        remotePort = Number(existing.remote_port || DEFAULT_REMOTE_PORT);
+      if (remotePort !== Number(existing.remote_port)) {
+        const portError = remotePortError(remotePort);
+        if (portError) return fail(portError, 400);
+        if (remotePort === apiPort) return fail('Port remote tidak boleh sama dengan port API MikroTik.', 400);
+      }
+    } else {
+      const portError = remotePortError(remotePort);
+      if (portError) return fail(portError, 400);
+      if (remotePort === apiPort) return fail('Port remote tidak boleh sama dengan port API MikroTik.', 400);
+    }
+  } catch (e) {
+    console.error('routers POST validasi', e);
+    return fail('Gagal menyimpan router.', 500);
+  }
   try {
     if (id) {
       if (pass) {

@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   }
   const defaults: Record<string,string> = {
     wa_enabled:b.wa_enabled?'1':'0', wa_api_url:String(b.wa_api_url || 'http://127.0.0.1:3000').trim(),
-    wa_api_token:String(b.wa_api_token || ''), wa_device_id:String(b.wa_device_id || '').trim(),
+    wa_device_id:String(b.wa_device_id || '').trim(),
     wa_delay_detik:String(Math.max(0,Number(b.wa_delay_detik ?? 15)||0)),
     wa_jitter_detik:String(Math.max(0,Number(b.wa_jitter_detik ?? 10)||0)),
     wa_max_per_run:String(Math.max(1,Number(b.wa_max_per_run ?? 20)||20)),
@@ -23,6 +23,11 @@ export async function POST(req: NextRequest) {
   };
   try {
     for (const [key,value] of Object.entries(defaults)) await saveSetting(key,value);
+    // GET /api/wa/settings/data tidak mengirim token utuh, jadi form
+    // mengirim kosong bila token tidak diubah: kosong = pertahankan yang
+    // tersimpan, terisi = ganti. (Token tidak bisa dikosongkan dari UI.)
+    const token = String(b.wa_api_token || '').trim();
+    if (token) await saveSetting('wa_api_token',token);
     return ok('Pengaturan WA disimpan.');
   } catch(e:any) { console.error(e); return fail(`Gagal menyimpan pengaturan WA: ${e?.message || e}`,500); }
 }
