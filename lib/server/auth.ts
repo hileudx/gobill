@@ -156,6 +156,8 @@ export const capabilityRegistry: CapDef[] = [
   { key: 'routers.manage', label: 'Tambah/ubah/hapus router' },
   { key: 'packages.view', label: 'Lihat paket' },
   { key: 'packages.manage', label: 'Tambah/ubah/hapus paket' },
+  { key: 'hotspot.view', label: 'Lihat voucher hotspot' },
+  { key: 'hotspot.generate', label: 'Generate / kelola voucher hotspot' },
   { key: 'users.view', label: 'Buka menu Pengguna' },
   { key: 'users.manage', label: 'Kelola pengguna & permission' },
   { key: 'remote.customer', label: 'Remote pelanggan (PPPoE)' },
@@ -184,8 +186,8 @@ export function capabilityLabels() {
 }
 
 const defaultPermsByRole: Record<string, string[]> = {
-  teknisi: ['dashboard','customers.view','customers.register','invoices.view','remote.customer','pppoe.view','topologi.view','topologi.manage','unmanaged.view'],
-  admin: ['dashboard','customers.view','customers.register','customers.edit','customers.delete','customers.import','invoices.view','invoices.pay','invoices.mass','routers.view','routers.manage','packages.view','packages.manage','remote.customer','pppoe.view','topologi.view','topologi.manage','unmanaged.view','wa.send','wa.settings','wa.connect','wa.templates','wa.logs','wa.resend','wa.queue','cron.view','cron.run','mikrotik.test','olt.view','olt.manage'],
+  teknisi: ['dashboard','customers.view','customers.register','invoices.view','remote.customer','pppoe.view','topologi.view','topologi.manage','unmanaged.view','hotspot.view','hotspot.generate'],
+  admin: ['dashboard','customers.view','customers.register','customers.edit','customers.delete','customers.import','invoices.view','invoices.pay','invoices.mass','routers.view','routers.manage','packages.view','packages.manage','hotspot.view','hotspot.generate','remote.customer','pppoe.view','topologi.view','topologi.manage','unmanaged.view','wa.send','wa.settings','wa.connect','wa.templates','wa.logs','wa.resend','wa.queue','cron.view','cron.run','mikrotik.test','olt.view','olt.manage'],
 };
 
 export function permissionDefs() { return capabilityRegistry; }

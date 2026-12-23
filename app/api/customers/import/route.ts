@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
 
   const [routers, packages, customers] = await Promise.all([
     queryAll('SELECT id,lokasi_site FROM routers'),
-    queryAll('SELECT id,nama_paket FROM packages'),
+    queryAll("SELECT id,nama_paket FROM packages WHERE COALESCE(tipe,'pppoe') <> 'hotspot'"),
     queryAll('SELECT id,nama_pelanggan,pppoe_username,whatsapp FROM customers'),
   ]);
   const pkgMap = new Map(packages.map(p => [String(p.nama_paket || '').toLocaleLowerCase(), Number(p.id)]));

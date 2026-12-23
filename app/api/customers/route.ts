@@ -114,7 +114,7 @@ export async function GET(req: NextRequest) {
   page = Math.min(page, totalPages);
   const rows = await queryAll("SELECT c.*, p.nama_paket as package_name, p.harga as package_price, r.lokasi_site as router_name FROM customers c LEFT JOIN packages p ON p.id=c.package_id LEFT JOIN routers r ON r.id=c.router_id" + whereSql + ' ORDER BY c.id DESC LIMIT ? OFFSET ?', [...params, perPage, (page - 1) * perPage]);
   const routers = await queryAll('SELECT id,lokasi_site,ip_address,status FROM routers ORDER BY lokasi_site ASC,id DESC');
-  const packages = await queryAll('SELECT * FROM packages ORDER BY nama_paket ASC');
+  const packages = await queryAll("SELECT * FROM packages WHERE COALESCE(tipe,'pppoe') <> 'hotspot' ORDER BY nama_paket ASC");
   return json({ success:true, rows, total, page, perPage, routers, packages });
 }
 

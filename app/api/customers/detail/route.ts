@@ -20,6 +20,6 @@ export async function GET(req: NextRequest) {
     );
   }
   const routers = await queryAll('SELECT * FROM routers ORDER BY lokasi_site ASC, id DESC');
-  const packages = await queryAll('SELECT * FROM packages ORDER BY nama_paket ASC');
+  const packages = await queryAll("SELECT * FROM packages WHERE COALESCE(tipe,'pppoe') <> 'hotspot' ORDER BY nama_paket ASC");
   return json({ success: true, customer: c, invoices: empty(invoices), routers: stripPasswords(empty(routers)), packages: empty(packages) });
 }

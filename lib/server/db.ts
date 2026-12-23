@@ -291,6 +291,15 @@ async function initDb() {
     await queryExec("ALTER TABLE customers ADD COLUMN IF NOT EXISTS foto_rumah TEXT", [], true).catch(() => {});
     await queryExec("ALTER TABLE payments ADD COLUMN IF NOT EXISTS metode TEXT DEFAULT ''", [], true).catch(() => {});
     await queryExec("ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version BIGINT NOT NULL DEFAULT 0", [], true).catch(() => {});
+    await queryExec("ALTER TABLE packages ADD COLUMN IF NOT EXISTS tipe TEXT DEFAULT 'pppoe'", [], true).catch(() => {});
+    await queryExec("ALTER TABLE packages ADD COLUMN IF NOT EXISTS durasi TEXT DEFAULT ''", [], true).catch(() => {});
+    await queryExec(`CREATE TABLE IF NOT EXISTS hotspot_vouchers (
+      id SERIAL PRIMARY KEY, router_id INTEGER, package_id INTEGER, batch_id TEXT DEFAULT '',
+      username TEXT NOT NULL, password TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT 'voucher',
+      profile TEXT NOT NULL DEFAULT 'default', nama_paket TEXT DEFAULT '', harga REAL NOT NULL DEFAULT 0,
+      durasi TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'aktif', created_by INTEGER, created_at TEXT DEFAULT ''
+    )`, [], true).catch(() => {});
+    await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_hotspot_router_username ON hotspot_vouchers(router_id, username)', [], true).catch(() => {});
     await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_customer_periode ON invoices(customer_id, periode_bulan)', [], true).catch(() => {});
     for (const [k, v] of Object.entries(defaultSettings)) {
       await queryExec('INSERT INTO settings (kunci,nilai) VALUES (?,?) ON CONFLICT(kunci) DO NOTHING', [k, v], true).catch(() => {});
@@ -312,7 +321,8 @@ async function initDb() {
     )`,
     `CREATE TABLE IF NOT EXISTS packages (
       id INTEGER PRIMARY KEY AUTOINCREMENT, nama_paket TEXT NOT NULL, harga REAL NOT NULL DEFAULT 0,
-      profile_mikrotik TEXT NOT NULL DEFAULT 'default'
+      profile_mikrotik TEXT NOT NULL DEFAULT 'default', tipe TEXT NOT NULL DEFAULT 'pppoe',
+      durasi TEXT NOT NULL DEFAULT ''
     )`,
     `CREATE TABLE IF NOT EXISTS customers (
       id INTEGER PRIMARY KEY AUTOINCREMENT, nama_pelanggan TEXT NOT NULL, alamat TEXT, whatsapp TEXT, pppoe_username TEXT,
@@ -349,6 +359,15 @@ async function initDb() {
       id INTEGER PRIMARY KEY AUTOINCREMENT, nama_olt TEXT NOT NULL, lokasi TEXT, url_remote TEXT,
       created_at TEXT DEFAULT (datetime('now','localtime'))
     )`,
+    `CREATE TABLE IF NOT EXISTS hotspot_vouchers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, router_id INTEGER REFERENCES routers(id) ON DELETE SET NULL,
+      package_id INTEGER REFERENCES packages(id) ON DELETE SET NULL, batch_id TEXT NOT NULL DEFAULT '',
+      username TEXT NOT NULL, password TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT 'voucher',
+      profile TEXT NOT NULL DEFAULT 'default', nama_paket TEXT DEFAULT '', harga REAL NOT NULL DEFAULT 0,
+      durasi TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'aktif' CHECK(status IN ('aktif','nonaktif')),
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, created_at TEXT DEFAULT (datetime('now','localtime'))
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_hotspot_router_username ON hotspot_vouchers(router_id, username)`,
     `CREATE INDEX IF NOT EXISTS idx_customers_status ON customers(status)`,
     `CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices(customer_id)`,
     `CREATE INDEX IF NOT EXISTS idx_invoices_periode ON invoices(periode_bulan)`,
@@ -360,6 +379,8 @@ async function initDb() {
   await sqlite!.execute("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0").catch(() => {});
   await sqlite!.execute("ALTER TABLE customers ADD COLUMN foto_rumah TEXT").catch(() => {});
   await sqlite!.execute("ALTER TABLE payments ADD COLUMN metode TEXT DEFAULT ''").catch(() => {});
+  await sqlite!.execute("ALTER TABLE packages ADD COLUMN tipe TEXT NOT NULL DEFAULT 'pppoe'").catch(() => {});
+  await sqlite!.execute("ALTER TABLE packages ADD COLUMN durasi TEXT NOT NULL DEFAULT ''").catch(() => {});
 
   const c = await queryOne('SELECT COUNT(*) as c FROM users', [], true);
   if (c && Number(c.c) === 0) {

@@ -170,3 +170,25 @@ export async function getPppProfiles() {
   if (!routers.length) lastError = 'Belum ada router yang dikonfigurasi.';
   return { profiles: [...profiles].sort(), source: sources.join(', '), error: lastError || null, routerCount: routers.length };
 }
+
+export async function getHotspotUserProfiles() {
+  const routers = await queryAll('SELECT * FROM routers ORDER BY id DESC');
+  const profiles = new Set<string>();
+  const sources: string[] = [];
+  let lastError = '';
+  for (const row of routers) {
+    const client = routerOS(row, 5000);
+    try {
+      if (!await client.connect()) { lastError = `Gagal konek ke ${row.ip_address}`; continue; }
+      const result = await client.comm('/ip/hotspot/user/profile/print');
+      const error = rosTrap(result);
+      if (error) { lastError = error; continue; }
+      let added = 0;
+      for (const item of result) if (item.name) { profiles.add(String(item.name)); added++; }
+      if (added) sources.push(String(row.lokasi_site || row.ip_address));
+    } catch (e: any) { lastError = e?.message || String(e); }
+    finally { client.disconnect(); }
+  }
+  if (!routers.length) lastError = 'Belum ada router yang dikonfigurasi.';
+  return { profiles: [...profiles].sort(), source: sources.join(', '), error: lastError || null, routerCount: routers.length };
+}
