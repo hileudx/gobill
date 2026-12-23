@@ -17,7 +17,7 @@ import { cn } from "cn";
 import {
   Gauge, UserPlus, UserCheck, UserX, Upload, EyeOff, Cable, Receipt, CircleCheck,
   TriangleAlert, Banknote, Network, Package, Ticket, Users, MapPin, Settings,
-  QrCode, FileText, ScrollText, Clock, MoreHorizontal,
+  QrCode, FileText, ScrollText, Clock, MoreHorizontal, BellRing,
 } from "lucide-react";
 
 const ALL_PERMS = ['dashboard','customers.view','customers.register','customers.edit','customers.delete','customers.import','invoices.view','invoices.pay','invoices.mass','routers.view','routers.manage','packages.view','packages.manage','hotspot.view','hotspot.generate','users.view','users.manage','remote.customer','pppoe.view','topologi.view','topologi.manage','unmanaged.view','wa.send','wa.settings','wa.connect','wa.templates','wa.logs','wa.resend','wa.queue','cron.view','cron.run','mikrotik.test','olt.view','olt.manage'];
@@ -34,7 +34,7 @@ function buildGroups(user: any) {
   pelanggan.push({ href: '/customers?status=aktif', label: 'Pelanggan Aktif', icon: UserCheck, active: (p: string, s: string) => p === '/customers' && s.includes('status=aktif') });
   pelanggan.push({ href: '/customers?status=isolir', label: 'Pelanggan Isolir', icon: UserX, active: (p: string, s: string) => p === '/customers' && s.includes('status=isolir') });
   if (can('customers.import')) pelanggan.push({ href: '/customers/import', label: 'Impor Pelanggan', icon: Upload });
-  pelanggan.push({ href: '/unmanaged', label: 'Unmanaged', icon: EyeOff });
+  pelanggan.push({ href: '/unmanaged', label: 'PPPoE Belum Terdaftar', icon: EyeOff });
   if (pelanggan.length) groups.push({ label: 'Pelanggan', items: pelanggan });
   const keuangan: any[] = [];
   if (can('invoices.view')) keuangan.push(
@@ -43,22 +43,23 @@ function buildGroups(user: any) {
     { href: '/invoices?filter=nunggak', label: 'Tagihan Nunggak', badge: user?.invoiceCounts?.nunggak, icon: TriangleAlert, active: (p: string, s: string) => p === '/invoices' && s.includes('filter=nunggak') },
   );
   if (can('invoices.mass')) keuangan.push(
-    { href: '/invoices/mass', label: 'Buat tagihan', icon: Banknote },
+    { href: '/invoices/mass', label: 'Buat Tagihan', icon: Banknote },
   );
   if (keuangan.length) groups.push({ label: 'Keuangan', items: keuangan });
   const pengaturan: any[] = [];
-  if (can('routers.view')) pengaturan.push({ href: '/routers', label: 'Router', icon: Network });
-  if (can('packages.view')) pengaturan.push({ href: '/packages', label: 'Paket', icon: Package });
+  if (can('routers.view')) pengaturan.push({ href: '/routers', label: 'Router MikroTik', icon: Network });
+  if (can('packages.view')) pengaturan.push({ href: '/packages', label: 'Paket Internet', icon: Package });
   if (can('hotspot.view')) pengaturan.push({ href: '/hotspot', label: 'Voucher Hotspot', icon: Ticket });
   if (can('users.view')) pengaturan.push({ href: '/users', label: 'Pengguna', icon: Users });
   if (can('topologi.view')) pengaturan.push({ href: '/topologi', label: 'Topologi ODP', icon: MapPin });
   if (can('olt.view')) pengaturan.push({ href: '/olt', label: 'OLT', icon: Cable });
   if (pengaturan.length) groups.push({ label: 'Pengaturan', items: pengaturan });
   const waSys: any[] = [];
+  if (can('wa.send')) waSys.push({ href: '/reminder', label: 'Reminder WA', icon: BellRing });
   if (can('wa.settings')) waSys.push({ href: '/wa/settings', label: 'Pengaturan WA', icon: Settings });
-  if (can('wa.connect')) waSys.push({ href: '/wa/connect', label: 'Sambungkan Device', icon: QrCode });
-  if (can('wa.templates')) waSys.push({ href: '/wa/templates', label: 'Template Pesan', icon: FileText });
-  if (can('wa.logs')) waSys.push({ href: '/wa/logs', label: 'Log Pengiriman', icon: ScrollText });
+  if (can('wa.connect')) waSys.push({ href: '/wa/connect', label: 'Sambungkan WhatsApp', icon: QrCode });
+  if (can('wa.templates')) waSys.push({ href: '/wa/templates', label: 'Template Pesan WA', icon: FileText });
+  if (can('wa.logs')) waSys.push({ href: '/wa/logs', label: 'Log Pengiriman WA', icon: ScrollText });
   if (can('cron.view')) waSys.push({ href: '/cron', label: 'Cron / Scheduler', icon: Clock });
   if (waSys.length) groups.push({ label: 'WhatsApp & Sistem', items: waSys });
   return groups;
@@ -117,6 +118,7 @@ export default function AppSidebar({ user, appName, appLogo }: any) {
                         <Link
                           to={it.href}
                           title={!showContent ? it.label : undefined}
+                          aria-label={!showContent ? it.label : undefined}
                           className={cn(
                             "group menu-item",
                             active ? "menu-item-active" : "menu-item-inactive",

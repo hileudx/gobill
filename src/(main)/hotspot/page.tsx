@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Loader2, Printer, Copy, Download, Power, Ticket, Trash2 } from 'lucide-react';
-import { rupiah } from '@/lib/client/format';
+import { rupiah, formatTanggalWaktu } from '@/lib/client/format';
 
 function durasiLabel(v: any) {
   const s = String(v || '').trim().toLowerCase();
@@ -58,7 +58,7 @@ function VoucherCard({ v, appName }: any) {
       <div className="mt-2 h-4 opacity-70" style={{ background: 'repeating-linear-gradient(90deg, currentColor 0 2px, transparent 2px 5px, currentColor 5px 6px, transparent 6px 10px)' }} />
       <div className="mt-1 flex items-center justify-between text-[10px] text-muted-foreground">
         <span>{appName || 'Gobill'}</span>
-        <span>{v.created_at || ''}</span>
+        <span>{formatTanggalWaktu(v.created_at, '')}</span>
       </div>
     </div>
   );
@@ -204,22 +204,22 @@ export default function Page() {
           <CardHeader><CardTitle className="flex items-center gap-2"><Ticket className="h-4 w-4" />Generate Voucher</CardTitle><CardDescription>Voucher dibuat sebagai user hotspot di MikroTik sesuai profile &amp; durasi paket.</CardDescription></CardHeader>
           <CardContent>
             <form onSubmit={generate} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <div className="space-y-1.5"><Label>Router MikroTik</Label>
-                <Select value={form.router_id} onValueChange={v => setF('router_id', v)} disabled={!routers.length}><SelectTrigger><SelectValue placeholder="Pilih router" /></SelectTrigger>
+              <div className="space-y-1.5"><Label htmlFor="v-router">Router MikroTik</Label>
+                <Select value={form.router_id} onValueChange={v => setF('router_id', v)} disabled={!routers.length}><SelectTrigger id="v-router"><SelectValue placeholder="Pilih router" /></SelectTrigger>
                   <SelectContent>{routers.map((r: any) => <SelectItem key={r.id} value={String(r.id)}>{r.lokasi_site || r.ip_address} ({r.ip_address})</SelectItem>)}</SelectContent></Select>
               </div>
-              <div className="space-y-1.5"><Label>Paket Hotspot</Label>
-                <Select value={form.package_id} onValueChange={v => setF('package_id', v)} disabled={!packages.length}><SelectTrigger><SelectValue placeholder="Pilih paket" /></SelectTrigger>
+              <div className="space-y-1.5"><Label htmlFor="v-paket">Paket Hotspot</Label>
+                <Select value={form.package_id} onValueChange={v => setF('package_id', v)} disabled={!packages.length}><SelectTrigger id="v-paket"><SelectValue placeholder="Pilih paket" /></SelectTrigger>
                   <SelectContent>{packages.map((p: any) => <SelectItem key={p.id} value={String(p.id)}>{p.nama_paket} — {rupiah(p.harga)}{p.durasi ? ` • ${durasiLabel(p.durasi)}` : ''}</SelectItem>)}</SelectContent></Select>
                 {pickedPackage ? <p className="text-xs text-muted-foreground">Profile hotspot: {pickedPackage.profile_mikrotik || 'default'}{pickedPackage.durasi ? ` • limit-uptime ${pickedPackage.durasi}` : ' • mengikuti profile'}</p> : null}
               </div>
               <div className="space-y-1.5"><Label htmlFor="v-jumlah">Jumlah Voucher</Label><Input id="v-jumlah" type="number" min="1" max="200" value={form.jumlah} onChange={e => setF('jumlah', e.target.value)} required /></div>
-              <div className="space-y-1.5"><Label>Mode Kode</Label>
-                <Select value={form.mode} onValueChange={v => setF('mode', v)}><SelectTrigger><SelectValue /></SelectTrigger>
+              <div className="space-y-1.5"><Label htmlFor="v-mode">Mode Kode</Label>
+                <Select value={form.mode} onValueChange={v => setF('mode', v)}><SelectTrigger id="v-mode"><SelectValue /></SelectTrigger>
                   <SelectContent><SelectItem value="voucher">Kode voucher (username = password)</SelectItem><SelectItem value="random">Username &amp; password berbeda</SelectItem></SelectContent></Select>
               </div>
-              <div className="space-y-1.5"><Label>Panjang Kode</Label>
-                <Select value={form.panjang} onValueChange={v => setF('panjang', v)}><SelectTrigger><SelectValue /></SelectTrigger>
+              <div className="space-y-1.5"><Label htmlFor="v-panjang">Panjang Kode</Label>
+                <Select value={form.panjang} onValueChange={v => setF('panjang', v)}><SelectTrigger id="v-panjang"><SelectValue /></SelectTrigger>
                   <SelectContent>{[4, 6, 8, 10].map(n => <SelectItem key={n} value={String(n)}>{n} karakter</SelectItem>)}</SelectContent></Select>
               </div>
               <div className="space-y-1.5"><Label htmlFor="v-prefix">Prefix (opsional)</Label><Input id="v-prefix" value={form.prefix} onChange={e => setF('prefix', e.target.value)} placeholder="cth: HS" maxLength={6} /></div>
@@ -273,12 +273,12 @@ export default function Page() {
         <CardContent className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="space-y-1.5 sm:col-span-1"><Label htmlFor="v-q">Cari voucher</Label><Input id="v-q" value={filters.q} onChange={e => setFilter('q', e.target.value)} placeholder="Username / kode / paket…" /></div>
-            <div className="space-y-1.5"><Label>Router</Label>
-              <Select value={filters.router_id || 'all'} onValueChange={v => setFilter('router_id', v === 'all' ? '' : v)}><SelectTrigger><SelectValue /></SelectTrigger>
+            <div className="space-y-1.5"><Label htmlFor="v-filter-router">Router</Label>
+              <Select value={filters.router_id || 'all'} onValueChange={v => setFilter('router_id', v === 'all' ? '' : v)}><SelectTrigger id="v-filter-router"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="all">Semua router</SelectItem>{routers.map((r: any) => <SelectItem key={r.id} value={String(r.id)}>{r.lokasi_site || r.ip_address}</SelectItem>)}</SelectContent></Select>
             </div>
-            <div className="space-y-1.5"><Label>Status</Label>
-              <Select value={filters.status || 'all'} onValueChange={v => setFilter('status', v === 'all' ? '' : v)}><SelectTrigger><SelectValue /></SelectTrigger>
+            <div className="space-y-1.5"><Label htmlFor="v-filter-status">Status</Label>
+              <Select value={filters.status || 'all'} onValueChange={v => setFilter('status', v === 'all' ? '' : v)}><SelectTrigger id="v-filter-status"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="all">Semua status</SelectItem><SelectItem value="aktif">Aktif</SelectItem><SelectItem value="nonaktif">Nonaktif</SelectItem></SelectContent></Select>
             </div>
           </div>
@@ -298,20 +298,20 @@ export default function Page() {
                         <div className="text-xs text-muted-foreground">{rupiah(r.harga)}{r.durasi ? ` • ${durasiLabel(r.durasi)}` : ''}</div>
                       </TableCell>
                       <TableCell>{r.router_name || '-'}<div className="font-mono text-xs text-muted-foreground">{r.router_ip || ''}</div></TableCell>
-                      <TableCell className="whitespace-nowrap text-xs">{r.created_at || '-'}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs">{formatTanggalWaktu(r.created_at)}</TableCell>
                       <TableCell>{r.status === 'aktif' ? <Badge>Aktif</Badge> : <Badge variant="secondary">Nonaktif</Badge>}</TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-1">
-                          <Button size="icon-sm" variant="outline" title="Cetak ulang" onClick={() => printNow([r])}><Printer className="h-4 w-4" /></Button>
-                          <Button size="icon-sm" variant="outline" title="Salin" onClick={() => copyText(`${r.username}/${r.password}`, 'Voucher disalin.')}><Copy className="h-4 w-4" /></Button>
+                          <Button size="icon-sm" variant="outline" title="Cetak ulang" aria-label={`Cetak ulang voucher ${r.username}`} onClick={() => printNow([r])}><Printer className="h-4 w-4" /></Button>
+                          <Button size="icon-sm" variant="outline" title="Salin" aria-label={`Salin voucher ${r.username}`} onClick={() => copyText(`${r.username}/${r.password}`, 'Voucher disalin.')}><Copy className="h-4 w-4" /></Button>
                           {canGenerate ? (
                             <>
-                              <Button size="icon-sm" variant="outline" title={r.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan'} disabled={busyId === r.id} onClick={() => toggle(r)}>{busyId === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Power className="h-4 w-4" />}</Button>
+                              <Button size="icon-sm" variant="outline" title={r.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan'} aria-label={`${r.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan'} voucher ${r.username}`} disabled={busyId === r.id} onClick={() => toggle(r)}>{busyId === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Power className="h-4 w-4" />}</Button>
                               <AlertDialog>
-                                <AlertDialogTrigger asChild><Button size="icon-sm" variant="outline" title="Hapus" disabled={busyId === r.id}><Trash2 className="h-4 w-4 text-destructive" /></Button></AlertDialogTrigger>
+                                <AlertDialogTrigger asChild><Button size="icon-sm" variant="outline" title="Hapus" aria-label={`Hapus voucher ${r.username}`} disabled={busyId === r.id}><Trash2 className="h-4 w-4 text-destructive" /></Button></AlertDialogTrigger>
                                 <AlertDialogContent>
                                   <AlertDialogHeader><AlertDialogTitle>Hapus voucher?</AlertDialogTitle><AlertDialogDescription>Voucher <span className="font-mono">{r.username}</span> akan dihapus dari aplikasi dan MikroTik.</AlertDialogDescription></AlertDialogHeader>
-                                  <AlertDialogFooter><AlertDialogCancel>Batal</AlertDialogCancel><AlertDialogAction onClick={() => remove(r)}>Hapus</AlertDialogAction></AlertDialogFooter>
+                                  <AlertDialogFooter><AlertDialogCancel>Batal</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => remove(r)}>Hapus</AlertDialogAction></AlertDialogFooter>
                                 </AlertDialogContent>
                               </AlertDialog>
                             </>

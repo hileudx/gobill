@@ -8,6 +8,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { labelPesanGateway, labelStatusWa, labelTipeWa } from '@/lib/client/labels';
+import { formatTanggalWaktu } from '@/lib/client/format';
 
 export default function Page() {
   const [d, setD] = React.useState<any>(null);
@@ -54,12 +56,12 @@ export default function Page() {
               <TableBody>
                 {logs.map((r: any) => (
                   <TableRow key={r.id}>
-                    <TableCell className="whitespace-nowrap text-xs">{r.created_at || '-'}</TableCell>
-                    <TableCell>{r.tipe || '-'}</TableCell>
+                    <TableCell className="whitespace-nowrap text-xs">{formatTanggalWaktu(r.created_at)}</TableCell>
+                    <TableCell>{labelTipeWa(r.tipe)}</TableCell>
                     <TableCell>{r.nama_pelanggan || '-'}</TableCell>
                     <TableCell className="font-mono text-xs">{r.target || '-'}</TableCell>
-                    <TableCell>{r.status === 'terkirim' ? <Badge>Terkirim</Badge> : <Badge variant="destructive">{r.status || 'gagal'}</Badge>}</TableCell>
-                    <TableCell className="max-w-md"><div className="line-clamp-2 text-xs">{r.pesan}</div>{r.respon ? <div className="line-clamp-1 text-xs text-muted-foreground">{r.respon}</div> : null}</TableCell>
+                    <TableCell>{r.status === 'terkirim' ? <Badge>Terkirim</Badge> : <Badge variant="destructive">{labelStatusWa(r.status)}</Badge>}</TableCell>
+                    <TableCell className="max-w-md"><div className="line-clamp-2 text-xs">{r.pesan}</div>{r.respon ? <div className="line-clamp-1 text-xs text-muted-foreground">{labelPesanGateway(r.respon)}</div> : null}</TableCell>
                     <TableCell>{r.status === 'terkirim' ? <span className="text-xs text-muted-foreground">—</span> : <Button type="button" size="sm" variant="outline" title="Kirim ulang pesan yang gagal ini" disabled={pending !== null} onClick={() => resend(r)}><RotateCcw className="mr-1.5 h-3.5 w-3.5" />{pending === r.id ? 'Mengirim…' : 'Kirim ulang'}</Button>}</TableCell>
                   </TableRow>
                 ))}

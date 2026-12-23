@@ -47,7 +47,7 @@ export default function LoginForm({ appName, appLogo }: { appName: string; appLo
             Password <span className="text-red-500">*</span>
           </Label>
           <div className="relative">
-            <Input id="password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" value={password} onChange={(e) => setPassword(e.target.value)} required className="pe-11" />
+            <Input id="password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Masukkan password" value={password} onChange={(e) => setPassword(e.target.value)} required className="pe-11" />
             <Button
               type="button"
               variant="ghost"
@@ -63,7 +63,7 @@ export default function LoginForm({ appName, appLogo }: { appName: string; appLo
         <div>
           <Button type="submit" size="lg" className="w-full" disabled={loading}>
             {loading ? <Loader2 className="animate-spin" /> : null}
-            {loading ? 'Signing In...' : 'Masuk'}
+            {loading ? 'Memproses…' : 'Masuk'}
           </Button>
         </div>
       </form>
