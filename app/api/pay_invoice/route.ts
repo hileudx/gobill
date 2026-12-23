@@ -94,11 +94,33 @@ export async function POST(req: NextRequest) {
       } else microMsg = ` (gagal aktifkan PPPoE di MikroTik ${router.ip_address})`;
     }
   }
+  // Kwitansi WA: jalur yang sama seperti sebelumnya (sendInvoiceWhatsApp,
+  // forcePaid=true), kini dikendalikan checkbox dialog Lunasi lewat
+  // kirim_kwitansi_wa. Field tidak dikirim (klien lama) = perilaku lama
+  // (kirim otomatis). Pembayaran di atas sudah tercatat; kegagalan WA
+  // (gateway nonaktif, nomor kosong, gateway error) TIDAK menggagalkan
+  // pembayaran — dilaporkan lewat kwitansi_wa='gagal' + pesan, supaya UI
+  // bisa menampilkan toast peringatan yang jelas.
+  const kirimKwitansi = b.kirim_kwitansi_wa === undefined ? true : !!b.kirim_kwitansi_wa;
   let waMsg = '';
-  if ((await getSetting('wa_enabled','0')) === '1') {
-    const sent = await sendInvoiceWhatsApp(invoice,String((me as any).name || ''),true);
-    if (sent.message !== 'Nomor WA pelanggan kosong/tidak valid.') waMsg = sent.ok ? ` ${sent.message}` : ` WA gagal: ${sent.message}`;
+  let kwitansiWa = 'tidak_diminta';
+  let kwitansiWaPesan = '';
+  if (kirimKwitansi) {
+    try {
+      if ((await getSetting('wa_enabled','0')) !== '1') {
+        kwitansiWa = 'gagal';
+        kwitansiWaPesan = 'gateway WhatsApp nonaktif';
+      } else {
+        const sent = await sendInvoiceWhatsApp(invoice,String((me as any).name || ''),true);
+        kwitansiWa = sent.ok ? 'terkirim' : 'gagal';
+        kwitansiWaPesan = sent.message;
+      }
+    } catch (e: any) {
+      kwitansiWa = 'gagal';
+      kwitansiWaPesan = e?.message || 'gagal menghubungi gateway WA';
+    }
+    waMsg = kwitansiWa === 'terkirim' ? ` ${kwitansiWaPesan}` : ` Kwitansi WA gagal terkirim: ${kwitansiWaPesan}`;
   }
   const arrears = otherUnpaid > 0 ? ` Pelanggan tetap isolir: masih ada ${otherUnpaid} tagihan nunggak lain.` : '';
-  return ok(`Tagihan dilunasi.${microMsg}${waMsg}${arrears}`, { invoice_id:id });
+  return ok(`Tagihan dilunasi.${microMsg}${waMsg}${arrears}`, { invoice_id:id, kwitansi_wa:kwitansiWa, kwitansi_wa_pesan:kwitansiWaPesan });
 }

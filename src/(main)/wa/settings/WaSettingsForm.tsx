@@ -13,7 +13,7 @@ export default function WaSettingsForm({cfg}:any){
  async function sendTest(){ if(!test.trim()){toast.error('Isi nomor tujuan tes.');return;} try{ const r=await apiFetch('/api/wa_settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'test',test_target:test})}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Tes gagal');return;} toast.success(d.message||'Terkirim'); }catch{toast.error('Gagal')} }
  return (<div className="space-y-4">
  <Card><CardHeader><CardTitle>Konfigurasi Gateway</CardTitle></CardHeader><CardContent><form onSubmit={submit} className="space-y-4">
- <div className="space-y-1.5"><Label>Gateway WhatsApp Aktif</Label><div className="flex h-9 items-center"><Switch checked={f.wa_enabled} onCheckedChange={v=>set('wa_enabled',v)}/></div></div>
+ <div className="space-y-1.5"><Label htmlFor="wa-enabled">Gateway WhatsApp Aktif</Label><div className="flex h-9 items-center"><Switch id="wa-enabled" aria-label="Gateway WhatsApp aktif" checked={f.wa_enabled} onCheckedChange={v=>set('wa_enabled',v)}/></div></div>
  <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><Label htmlFor="wa-url">Base URL GOWA</Label><Input id="wa-url" value={f.wa_api_url} onChange={e=>set('wa_api_url',e.target.value)} placeholder="http://127.0.0.1:3000"/></div><div className="space-y-1.5"><Label htmlFor="wa-token">Token / Basic Auth</Label><Input id="wa-token" value={f.wa_api_token} onChange={e=>set('wa_api_token',e.target.value)}/></div><div className="space-y-1.5"><Label htmlFor="wa-dev">Device ID</Label><Input id="wa-dev" value={f.wa_device_id} onChange={e=>set('wa_device_id',e.target.value)}/></div></div>
  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
  <div className="space-y-1.5"><Label htmlFor="wa-delay">Jeda antar pesan (detik)</Label><Input id="wa-delay" type="number" min="0" value={f.wa_delay_detik} onChange={e=>set('wa_delay_detik',e.target.value)}/></div>
@@ -22,7 +22,7 @@ export default function WaSettingsForm({cfg}:any){
  <div className="space-y-1.5"><Label htmlFor="wa-base">Public Base URL</Label><Input id="wa-base" value={f.wa_public_base} onChange={e=>set('wa_public_base',e.target.value)} placeholder="https://domain-anda"/></div>
  <div className="space-y-1.5"><Label htmlFor="wa-mulai">Jam Mulai Kirim</Label><Input id="wa-mulai" type="time" value={f.wa_jam_mulai} onChange={e=>set('wa_jam_mulai',e.target.value)}/></div>
  <div className="space-y-1.5"><Label htmlFor="wa-selesai">Jam Selesai Kirim</Label><Input id="wa-selesai" type="time" value={f.wa_jam_selesai} onChange={e=>set('wa_jam_selesai',e.target.value)}/></div>
- <div className="space-y-1.5"><Label>Kwitansi Gambar</Label><div className="flex h-9 items-center"><Switch checked={f.wa_kwitansi_image} onCheckedChange={v=>set('wa_kwitansi_image',v)}/></div></div>
+ <div className="space-y-1.5"><Label htmlFor="wa-kwitansi-image">Kwitansi Gambar</Label><div className="flex h-9 items-center"><Switch id="wa-kwitansi-image" aria-label="Kwitansi gambar" checked={f.wa_kwitansi_image} onCheckedChange={v=>set('wa_kwitansi_image',v)}/></div></div>
  </div>
  <Button type="submit" disabled={b}>{b?<Loader2 className="animate-spin"/>:null}Simpan Pengaturan</Button>
  </form></CardContent></Card>

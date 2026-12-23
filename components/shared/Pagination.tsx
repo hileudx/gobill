@@ -20,7 +20,7 @@ export default function Pagination({ basePath, params = {}, page, perPage, total
   const to = Math.min(total, page * perPage);
   const nums: number[] = [];
   for (let p = Math.max(1, page - 2); p <= Math.min(totalPages, page + 2); p++) nums.push(p);
-  const pageLink = (p: number, label: any, rel?: string) => <Link key={p} className={BTN} to={buildHref(p)} {...(rel ? { rel } : {})}>{label}</Link>;
+  const pageLink = (p: number, label: any, rel?: string) => <Link key={p} className={BTN} to={buildHref(p)} aria-label={rel === 'prev' ? 'Halaman sebelumnya' : rel === 'next' ? 'Halaman berikutnya' : `Halaman ${p}`} {...(rel ? { rel } : {})}>{label}</Link>;
   const prevBtn = page > 1 ? pageLink(page - 1, '\u00AB Sebelumnya', 'prev') : <span key="prev" className={DISABLED} aria-disabled="true">{'\u00AB Sebelumnya'}</span>;
   const nextBtn = page < totalPages ? pageLink(page + 1, 'Berikutnya \u00BB', 'next') : <span key="next" className={DISABLED} aria-disabled="true">{'Berikutnya \u00BB'}</span>;
   return (
@@ -37,7 +37,7 @@ export default function Pagination({ basePath, params = {}, page, perPage, total
         {prevBtn}
         {nums[0] > 1 ? <>{pageLink(1, '1')}<span className="px-1 text-muted-foreground">…</span></> : null}
         {nums.map(p => p === page
-          ? <span key={p} className={BTN + " " + BTN_ACTIVE} aria-current="page">{p}</span>
+          ? <span key={p} className={BTN + " " + BTN_ACTIVE} aria-current="page" aria-label={`Halaman ${p}, halaman saat ini`}>{p}</span>
           : pageLink(p, p))}
         {nums[nums.length - 1] < totalPages ? <><span className="px-1 text-muted-foreground">…</span>{pageLink(totalPages, totalPages)}</> : null}
         {nextBtn}

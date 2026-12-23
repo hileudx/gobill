@@ -83,6 +83,7 @@ export default function AppHeader({ user, appName, appLogo, loggingOut, onLogout
                   value={query}
                   onChange={(e: any) => setQuery(e.target.value)}
                   placeholder="Cari pelanggan…"
+                  aria-label="Cari pelanggan"
                   className="rounded-full border-gray-200 bg-transparent ps-11 pe-14 shadow-none dark:border-gray-800 dark:bg-white/3"
                 />
                 <span className="pointer-events-none absolute top-1/2 right-3 flex -translate-y-1/2 items-center gap-0.5 rounded-lg border border-gray-200 bg-gray-50 px-1.75 py-[4.5px] text-xs tracking-[-0.2px] text-gray-500 dark:border-gray-800 dark:bg-white/3 dark:text-gray-400">

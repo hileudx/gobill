@@ -30,8 +30,8 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <div className="relative hidden h-full w-full items-center justify-center overflow-hidden bg-brand-950 lg:grid lg:w-1/2 dark:bg-white/5">
-          <div className="z-1 flex h-full items-center justify-center">
+        <div className="relative hidden w-full items-center justify-center overflow-hidden bg-brand-950 lg:grid lg:min-h-screen lg:w-1/2 dark:bg-white/5">
+          <div className="z-1 flex items-center justify-center">
             <GridShape />
             <div className="flex max-w-xs flex-col items-center">
               {appLogo ? (

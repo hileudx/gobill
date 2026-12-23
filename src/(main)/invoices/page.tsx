@@ -3,7 +3,8 @@
 import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { useSearchParams } from '@/lib/router';
-import { rupiah } from '@/lib/client/format';
+import { rupiah, formatTanggal, formatTanggalWaktu } from '@/lib/client/format';
+import { labelMetode } from '@/lib/client/labels';
 import InvoiceActions from './InvoiceActions';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -29,7 +30,7 @@ function Inner(){
   {err?<p className="text-sm text-destructive">{err}</p>:null}
   {totalHariIni!==null?<Alert><AlertTitle>Total lunas hari ini</AlertTitle><AlertDescription className="text-lg font-semibold">{rupiah(totalHariIni)}</AlertDescription></Alert>:null}
   {summary?<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-   {[{t:'Berjalan',n:summary.berjalanCount,v:summary.berjalanTotal},{t:'Jatuh tempo ≤7 hari',n:summary.jatuhTempoCount,v:summary.jatuhTempoTotal},{t:'Nunggak',n:summary.nunggakCount,v:summary.nunggakTotal,extra:summary.nunggakPelanggan!=null?`${summary.nunggakPelanggan} pelanggan`:undefined},{t:'Lunas hari ini',n:null,v:summary.lunasHariIni}].map((c:any)=>(<Card key={c.t}><CardHeader className="pb-2"><CardDescription>{c.t}</CardDescription><CardTitle className="text-lg">{rupiah(c.v)}{c.n!=null?` • ${c.n} tagihan`:''}</CardTitle>{c.extra?<p className="text-xs text-muted-foreground">{c.extra}</p>:null}</CardHeader></Card>))}
+   {[{t:'Berjalan',n:summary.berjalanCount,v:summary.berjalanTotal},{t:'Jatuh tempo ≤7 hari',n:summary.jatuhTempoCount,v:summary.jatuhTempoTotal,extra:canWa?'reminder':undefined},{t:'Nunggak',n:summary.nunggakCount,v:summary.nunggakTotal,extra:summary.nunggakPelanggan!=null?`${summary.nunggakPelanggan} pelanggan`:undefined},{t:'Lunas hari ini',n:null,v:summary.lunasHariIni}].map((c:any)=>(<Card key={c.t}><CardHeader className="pb-2"><CardDescription>{c.t}</CardDescription><CardTitle className="text-lg">{rupiah(c.v)}{c.n!=null?` • ${c.n} tagihan`:''}</CardTitle>{c.extra==='reminder'?<a href="/reminder" className="text-xs font-medium text-primary underline">Kirim Reminder WA</a>:c.extra?<p className="text-xs text-muted-foreground">{c.extra}</p>:null}</CardHeader></Card>))}
   </div>:null}
   <form method="get" action="/invoices" className="flex flex-wrap items-end gap-2">
    {filter?<input type="hidden" name="filter" value={filter}/>:null}
@@ -42,9 +43,9 @@ function Inner(){
   {!d&&!err?<p className="text-sm text-muted-foreground">Memuat…</p>:rows.length===0?<p className="text-sm text-muted-foreground">Tidak ada tagihan pada kategori / pencarian ini.</p>:<><div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Nomor / Periode</TableHead><TableHead>Pelanggan</TableHead><TableHead>Jatuh Tempo</TableHead><TableHead>Nominal</TableHead><TableHead>Status</TableHead>{filter==='lunas'||filter===''?(<><TableHead>Lunas</TableHead><TableHead>Oleh</TableHead><TableHead>Metode</TableHead></>):null}<TableHead className="text-right">Aksi</TableHead></TableRow></TableHeader><TableBody>
   {rows.map((r:any)=>{ const paid=['paid','lunas'].includes(r.status); return (<TableRow key={r.id}>
   <TableCell><div className="font-mono text-xs">{r.nomor_tagihan}</div><div className="text-xs text-muted-foreground">{r.periode_bulan}</div></TableCell>
-  <TableCell className="font-medium">{r.cname}</TableCell><TableCell>{r.batas_bayar||'-'}</TableCell><TableCell>{rupiah(r.total_tagihan)}</TableCell>
+  <TableCell className="font-medium">{r.cname}</TableCell><TableCell>{formatTanggal(r.batas_bayar)}</TableCell><TableCell>{rupiah(r.total_tagihan)}</TableCell>
   <TableCell>{paid?<Badge>Lunas</Badge>:<Badge variant="destructive">{filter==='nunggak'?'Nunggak':'Belum Lunas'}</Badge>}</TableCell>
-  {(filter==='lunas'||filter==='')?(<><TableCell>{r.tanggal_bayar||r.tanggal_lunas||'-'}</TableCell><TableCell>{r.admin_name||'-'}</TableCell><TableCell className="capitalize">{r.metode||'-'}</TableCell></>):null}
+  {(filter==='lunas'||filter==='')?(<><TableCell>{formatTanggalWaktu(r.tanggal_bayar||r.tanggal_lunas)}</TableCell><TableCell>{r.admin_name||'-'}</TableCell><TableCell>{labelMetode(r.metode)}</TableCell></>):null}
   <TableCell className="text-right"><InvoiceActions row={r} canAdmin={canAdmin} canWa={canWa}/></TableCell></TableRow>); })}
   </TableBody></Table></div><Pagination basePath="/invoices" params={{ ...(filter?{filter}:{}), ...(q?{q}:{}), ...(periode?{periode}:{}) }} page={cur} perPage={perPage} total={total} /></>}
   </CardContent></Card></div>);

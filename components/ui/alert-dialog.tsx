@@ -142,6 +142,8 @@ function AlertDialogMedia({
   )
 }
 
+// Default tetap netral (konfirmasi biasa). Aksi destruktif seperti "Hapus"
+// wajib memakai variant="destructive" di pemakaiannya agar tampil merah.
 function AlertDialogAction({
   className,
   variant = "default",

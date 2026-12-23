@@ -3,7 +3,7 @@
 import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { useSearchParams } from '@/lib/router';
-import { rupiah } from '@/lib/client/format';
+import { rupiah, formatTanggal, formatTanggalWaktu } from '@/lib/client/format';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -33,15 +33,15 @@ function Inner(){
           <DetailRow label="Username PPPoE"><span className="font-mono text-xs">{c.pppoe_username||'-'}</span></DetailRow>
           <DetailRow label="Status">{c.status==='isolir'?<Badge variant="destructive">Isolir</Badge>:<Badge>Aktif</Badge>}</DetailRow>
           <DetailRow label="Koneksi">{c.status_koneksi==='online'?<Badge variant="secondary">Online</Badge>:<Badge variant="outline">Offline</Badge>}{c.ip?<span className="ml-2 text-xs text-muted-foreground">{c.ip}</span>:null}</DetailRow>
-          <DetailRow label="Terakhir Terlihat">{c.last_seen||'-'}</DetailRow></div></div>
+          <DetailRow label="Terakhir Terlihat">{formatTanggalWaktu(c.last_seen)}</DetailRow></div></div>
         <div className="mt-6"><DetailRow label="Router">{c.router_name||'-'}{c.router_ip?<span className="text-xs text-muted-foreground"> ({c.router_ip})</span>:null}</DetailRow>
         <DetailRow label="Paket">{c.package_name||'-'}{c.package_price?<span className="text-xs text-muted-foreground"> • {rupiah(c.package_price)}</span>:null}</DetailRow>
-        <DetailRow label="Profil MikroTik">{c.package_profile||'-'}</DetailRow><DetailRow label="Terdaftar">{c.created_at||'-'}</DetailRow></div>
+        <DetailRow label="Profil MikroTik">{c.package_profile||'-'}</DetailRow><DetailRow label="Terdaftar">{formatTanggalWaktu(c.created_at)}</DetailRow></div>
       </CardContent></Card>
     <Card><CardHeader><CardTitle>Riwayat Tagihan</CardTitle><CardDescription>Total tagihan {rupiah(totalTagihan)} • Lunas {rupiah(totalLunas)} • {invoices.length} tagihan</CardDescription></CardHeader><CardContent>
       {invoices.length===0?<p className="text-sm text-muted-foreground">Belum ada tagihan untuk pelanggan ini.</p>:(<><p className="mb-2 text-xs text-muted-foreground md:hidden">Geser tabel ke samping untuk kolom lain.</p>
       <div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Nomor / Periode</TableHead><TableHead>Jatuh Tempo</TableHead><TableHead>Nominal</TableHead><TableHead>Status</TableHead><TableHead>Lunas</TableHead><TableHead>Oleh</TableHead></TableRow></TableHeader>
-      <TableBody>{invoices.map((i:any)=>{ const paid=['paid','lunas'].includes(i.status); return (<TableRow key={i.id}><TableCell><div className="font-mono text-xs">{i.nomor_tagihan}</div><div className="text-xs text-muted-foreground">{i.periode_bulan}</div></TableCell><TableCell>{i.batas_bayar||'-'}</TableCell><TableCell>{rupiah(i.total_tagihan)}</TableCell><TableCell>{paid?<Badge>Lunas</Badge>:<Badge variant="destructive">Belum Lunas</Badge>}</TableCell><TableCell>{i.tanggal_bayar||i.tanggal_lunas||'-'}</TableCell><TableCell>{i.admin_name||'-'}</TableCell></TableRow>); })}</TableBody></Table></div></>)}
+      <TableBody>{invoices.map((i:any)=>{ const paid=['paid','lunas'].includes(i.status); return (<TableRow key={i.id}><TableCell><div className="font-mono text-xs">{i.nomor_tagihan}</div><div className="text-xs text-muted-foreground">{i.periode_bulan}</div></TableCell><TableCell>{formatTanggal(i.batas_bayar)}</TableCell><TableCell>{rupiah(i.total_tagihan)}</TableCell><TableCell>{paid?<Badge>Lunas</Badge>:<Badge variant="destructive">Belum Lunas</Badge>}</TableCell><TableCell>{formatTanggalWaktu(i.tanggal_bayar||i.tanggal_lunas)}</TableCell><TableCell>{i.admin_name||'-'}</TableCell></TableRow>); })}</TableBody></Table></div></>)}
     </CardContent></Card></div>);
 }
 export default function CustomerDetailPage(){ return <React.Suspense fallback={<p className="text-sm text-muted-foreground">Memuat…</p>}><Inner/></React.Suspense>; }
