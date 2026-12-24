@@ -1,5 +1,4 @@
 "use client";
-// @ts-nocheck
 // Shell aplikasi berbasis layout TailAdmin (free-nextjs-admin-dashboard, MIT):
 // SidebarProvider + AppSidebar + SidebarInset(AppHeader + konten).
 import * as React from 'react';

@@ -1,4 +1,3 @@
-// @ts-nocheck
 const BULAN_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
 // Parse tanggal/waktu dari string DB/API apa adanya ("2026-12-28",

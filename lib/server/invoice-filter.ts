@@ -1,11 +1,10 @@
 import { escapeLike } from './helpers';
+import { todayJakarta } from './time';
 
 // Filter daftar tagihan yang dipakai bersama halaman Tagihan
 // (/api/invoices/data) dan ekspor CSV (/api/invoices/export), supaya
 // hasil ekspor selalu sama dengan filter/kategori/pencarian aktif.
-export function todayJakarta() {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
-}
+export { todayJakarta };
 
 export function invoiceFilter(sp: URLSearchParams) {
   const filter = sp.get('filter') || '';

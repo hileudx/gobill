@@ -1,6 +1,7 @@
 import { getSetting, queryAll, queryExec, queryOne, txExecResult } from './db';
 import { renderReceipt } from './receipt';
 import { acquireLease, releaseLease } from './sync';
+import { jakartaPlusMinutes, nowJakarta, timeJakartaHHMM, todayJakarta } from './time';
 
 export function normalizeWaPhone(raw: string) {
   let d = raw.replace(/\D/g, '');
@@ -44,9 +45,12 @@ export async function enqueueWa(opts: {
   target: string; pesan: string; dedupKey?: string | null;
 }): Promise<boolean> {
   if (!opts.pesan.trim()) return false;
+  // scheduled_at/created_at eksplisit Asia/Jakarta: default kolom
+  // datetime('now','localtime') bergantung timezone server/DB.
+  const now = nowJakarta();
   const res = await queryExec(
-    "INSERT INTO wa_queue (customer_id, invoice_id, tipe, target, pesan, dedup_key, status) VALUES (?,?,?,?,?,?,'pending') ON CONFLICT DO NOTHING",
-    [opts.customerId || null, opts.invoiceId ?? null, opts.tipe, opts.target, opts.pesan, opts.dedupKey ?? null],
+    "INSERT INTO wa_queue (customer_id, invoice_id, tipe, target, pesan, dedup_key, status, scheduled_at, created_at) VALUES (?,?,?,?,?,?,'pending',?,?) ON CONFLICT DO NOTHING",
+    [opts.customerId || null, opts.invoiceId ?? null, opts.tipe, opts.target, opts.pesan, opts.dedupKey ?? null, now, now],
   );
   return res.changes > 0;
 }
@@ -91,7 +95,7 @@ function waOk(status: number, data: any) {
   return status >= 200 && status < 300 && ['200','SUCCESS','OK'].includes(code);
 }
 async function logWa(customerId: number, type: string, target: string, message: string, status: string, response: string) {
-  try { await queryExec('INSERT INTO wa_logs (customer_id,tipe,target,pesan,status,respon) VALUES (?,?,?,?,?,?)', [customerId || null,type,target,message,status,response]); } catch (e) { console.error('[wa] log failure',e); }
+  try { await queryExec('INSERT INTO wa_logs (customer_id,tipe,target,pesan,status,respon,created_at) VALUES (?,?,?,?,?,?,?)', [customerId || null,type,target,message,status,response,nowJakarta()]); } catch (e) { console.error('[wa] log failure',e); }
 }
 export async function sendWaImage(customerId:number,type:string,phone:string,caption:string,imagePath:string) {
   const target=normalizeWaPhone(phone);
@@ -164,7 +168,7 @@ export async function sendInvoiceWhatsApp(invoice:any,admin:string,forcePaid=fal
   const kind=paid?'kwitansi':'tagihan';
   const templateKey=paid?'wa_tpl_kwitansi':'wa_tpl_tagihan';
   const amount='Rp '+new Intl.NumberFormat('id-ID').format(Number(invoice.total_tagihan || 0));
-  const paidDate=String(invoice.tanggal_lunas || new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}));
+  const paidDate=String(invoice.tanggal_lunas || todayJakarta());
   const vars={nama:invoice.nama_pelanggan,periode:invoice.periode_bulan,nominal:amount,nomor:invoice.nomor_tagihan,jatuh_tempo:invoice.batas_bayar,tanggal_lunas:paidDate,admin};
   if(paid && (await getSetting('wa_kwitansi_image','1'))==='1') {
     try {
@@ -195,8 +199,7 @@ export async function queueInvoiceWhatsApp(invoice:any): Promise<{status:'antre'
   if(!message.trim()) return {status:'lewat',alasan:'template WA kosong',phone};
   // Dedupe per tagihan per hari (Asia/Jakarta): klik ganda/bulk ulang hari
   // yang sama tidak mengantrekan dobel; kirim ulang hari berikutnya tetap bisa.
-  const todayJakarta=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date());
-  const dedupKey=invoice.id ? `tagihan:${invoice.id}:${todayJakarta}` : null;
+  const dedupKey=invoice.id ? `tagihan:${invoice.id}:${todayJakarta()}` : null;
   try{
     const inserted=await enqueueWa({customerId:Number(invoice.customer_id||0),invoiceId:invoice.id?Number(invoice.id):null,tipe:'tagihan',target:phone,pesan:message,dedupKey});
     if(!inserted) return {status:'lewat',alasan:'sudah diantrekan hari ini',phone};
@@ -218,14 +221,28 @@ export async function processWaQueue(force = false) {
   }
   try {
     if ((await getSetting('wa_enabled','0')) !== '1') return { success:false,message:'WA gateway nonaktif.',skipped:true,sent:0,failed:0,processed:0,cancelled:0 };
-    const start = await getSetting('wa_jam_mulai','07:00'), end = await getSetting('wa_jam_selesai','21:00');
-    const now = new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'});
-    if (!force && !(now >= start && now < end)) return { success:false,message:`Di luar jam kirim (${start}-${end}).`,skipped:true,sent:0,failed:0,processed:0,cancelled:0 };
-    let max = Number(await getSetting('wa_max_per_run','20')); if (!max || max < 1) max=20;
-    const rows = await queryAll("SELECT * FROM wa_queue WHERE ((status='pending' AND (scheduled_at IS NULL OR scheduled_at<=datetime('now','localtime'))) OR (status='sending' AND scheduled_at IS NOT NULL AND scheduled_at<=datetime('now','localtime'))) ORDER BY id ASC LIMIT ?",[max]);
+    const jamKeMenit = (v: string, fallback: number) => {
+      const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(v || '').trim());
+      return m ? Number(m[1]) * 60 + Number(m[2]) : fallback;
+    };
+    const startRaw = await getSetting('wa_jam_mulai','07:00'), endRaw = await getSetting('wa_jam_selesai','21:00');
+    const start = jamKeMenit(startRaw, 7 * 60), end = jamKeMenit(endRaw, 21 * 60);
+    const nowStr = timeJakartaHHMM();
+    const now = jamKeMenit(nowStr, 0);
+    // Jendela boleh lewat tengah malam (mis. 21:00-05:00). Mulai == selesai
+    // berarti jendela kosong (perilaku lama), bukan 24 jam.
+    const dalamJendela = start < end ? (now >= start && now < end)
+      : start > end ? (now >= start || now < end) : false;
+    if (!force && !dalamJendela) return { success:false,message:`Di luar jam kirim (${startRaw}-${endRaw}).`,skipped:true,sent:0,failed:0,processed:0,cancelled:0 };
+    let max = Number(await getSetting('wa_max_per_run','20'));
+    max = Number.isFinite(max) && max >= 1 ? Math.min(500, Math.trunc(max)) : 20;
+    // Batas jadwal dihitung di aplikasi (Asia/Jakarta) dan dikirim sebagai
+    // parameter; scheduled_at tersimpan dalam format string yang sama.
+    const rows = await queryAll("SELECT * FROM wa_queue WHERE ((status='pending' AND (scheduled_at IS NULL OR scheduled_at<=?)) OR (status='sending' AND scheduled_at IS NOT NULL AND scheduled_at<=?)) ORDER BY id ASC LIMIT ?",[nowJakarta(),nowJakarta(),max]);
     let sent=0, failed=0, processed=0, cancelled=0;
     for (const row of rows) {
-      const claimed = await txExecResult([["UPDATE wa_queue SET status='sending',scheduled_at=datetime('now','localtime','+10 minutes') WHERE id=? AND ((status='pending' AND (scheduled_at IS NULL OR scheduled_at<=datetime('now','localtime'))) OR (status='sending' AND scheduled_at<=datetime('now','localtime'))) ",row.id]]);
+      const claimNow = nowJakarta();
+      const claimed = await txExecResult([["UPDATE wa_queue SET status='sending',scheduled_at=? WHERE id=? AND ((status='pending' AND (scheduled_at IS NULL OR scheduled_at<=?)) OR (status='sending' AND scheduled_at<=?))",jakartaPlusMinutes(10),row.id,claimNow,claimNow]]);
       if (!claimed[0]) continue;
       processed++;
       // Validasi ulang sebelum kirim (T7): pesan antrean adalah snapshot.
@@ -269,14 +286,16 @@ export async function processWaQueue(force = false) {
       const tries = Number(row.attempts || 0) + 1;
       if (result.ok) {
         sent++;
-        await queryExec("UPDATE wa_queue SET status='sent',attempts=?,respon=?,sent_at=datetime('now','localtime') WHERE id=? AND status='sending'",[tries,result.message,row.id]);
+        await queryExec("UPDATE wa_queue SET status='sent',attempts=?,respon=?,sent_at=? WHERE id=? AND status='sending'",[tries,result.message,nowJakarta(),row.id]);
       } else if (tries < 3) {
-        await queryExec("UPDATE wa_queue SET status='pending',attempts=?,respon=?,scheduled_at=datetime('now','localtime','+15 minutes') WHERE id=? AND status='sending'",[tries,result.message,row.id]);
+        await queryExec("UPDATE wa_queue SET status='pending',attempts=?,respon=?,scheduled_at=? WHERE id=? AND status='sending'",[tries,result.message,jakartaPlusMinutes(15),row.id]);
       } else {
         failed++;
         await queryExec("UPDATE wa_queue SET status='failed',attempts=?,respon=? WHERE id=? AND status='sending'",[tries,result.message,row.id]);
       }
-      const delay = Number(await getSetting('wa_delay_detik','15')) + Math.floor(Math.random() * Math.max(0,Number(await getSetting('wa_jitter_detik','10'))));
+      const clampDetik = (v: number, fallback: number) => Number.isFinite(v) ? Math.max(0, Math.min(3600, v)) : fallback;
+      const delay = clampDetik(Number(await getSetting('wa_delay_detik','15')), 15)
+        + Math.floor(Math.random() * clampDetik(Number(await getSetting('wa_jitter_detik','10')), 10));
       if (delay > 0 && rows.indexOf(row) < rows.length-1) await new Promise(resolve => setTimeout(resolve,Math.min(delay,60)*1000));
     }
     return { success:true,message:`WA: ${sent} terkirim, ${failed} gagal permanen, ${cancelled} dibatalkan.`,sent,failed,processed,cancelled };

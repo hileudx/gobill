@@ -1,5 +1,4 @@
 "use client";
-// @ts-nocheck
 import { Link } from '@/lib/router';
 import { cn } from 'cn';
 

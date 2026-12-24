@@ -1,5 +1,6 @@
 import { getSetting, queryAll, queryExec, queryOne, saveSetting } from './db';
 import { processWaQueue } from './wa';
+import { nowJakarta, todayJakarta } from './time';
 import { routerOS, rosTrap } from './routeros';
 import {
   acquireLease, releaseLease, leaseActive,
@@ -13,22 +14,31 @@ const defs = [
   { key:'auto_isolir', name:'Auto Isolir', desc:'Isolir pelanggan menunggak melewati jatuh tempo.', enabled:false, interval:1440 },
 ];
 const running = new Set<string>();
-const startedAt = new Date().toISOString().replace('T',' ').slice(0,19);
+const startedAt = nowJakarta();
 let scheduler: ReturnType<typeof setInterval> | undefined;
+
+// Interval dibatasi 1-10080 menit (maks 7 hari); auto_isolir minimal
+// 60 menit agar tidak mengisolir berulang terlalu agresif.
+function clampInterval(key: string, raw: any, fallback: number) {
+  const min = key === 'auto_isolir' ? 60 : 1;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1) return Math.max(min, Math.min(10080, fallback));
+  return Math.max(min, Math.min(10080, Math.trunc(n)));
+}
 
 async function config(def: typeof defs[number]) {
   const enabledValue = await getSetting(`cron_${def.key}_enabled`,'');
-  const intervalValue = Number(await getSetting(`cron_${def.key}_interval_min`,''));
+  const intervalValue = await getSetting(`cron_${def.key}_interval_min`,'');
   return {
     enabled: enabledValue ? enabledValue === '1' : def.enabled,
-    intervalMin: intervalValue >= 1 ? intervalValue : def.interval,
+    intervalMin: clampInterval(def.key, intervalValue, def.interval),
     lastRun: await getSetting(`cron_${def.key}_last_run`,''),
     lastResult: (await getSetting(`cron_${def.key}_last_result`,'')).slice(0,500),
     lastStatus: await getSetting(`cron_${def.key}_last_status`,''),
   };
 }
 async function setLast(key: string,status: string,result: string) {
-  const now = new Date().toLocaleString('sv-SE',{timeZone:'Asia/Jakarta'});
+  const now = nowJakarta();
   await saveSetting(`cron_${key}_last_run`,now);
   await saveSetting(`cron_${key}_last_status`,status);
   await saveSetting(`cron_${key}_last_result`,result.slice(0,500));
@@ -42,7 +52,7 @@ async function syncConnections() {
     try { client = routerOS(router,5000); }
     catch (e) { console.error('[cron sync] router', router.id, e); continue; }
     if (!await client.connect()) {
-      await queryExec("UPDATE routers SET status='offline',last_check=datetime('now','localtime') WHERE id=?",[router.id]);
+      await queryExec("UPDATE routers SET status='offline',last_check=? WHERE id=?",[nowJakarta(),router.id]);
       continue;
     }
     try {
@@ -54,7 +64,7 @@ async function syncConnections() {
         const username = String(session.name || '');
         if (!username) continue;
         seen.add(username);
-        await queryExec("UPDATE customers SET status_koneksi='online',ip=?,last_seen=datetime('now','localtime') WHERE pppoe_username=? AND router_id=?",[session.address || '',username,router.id]);
+        await queryExec("UPDATE customers SET status_koneksi='online',ip=?,last_seen=? WHERE pppoe_username=? AND router_id=?",[session.address || '',nowJakarta(),username,router.id]);
         updated++;
       }
       const live = await queryAll("SELECT pppoe_username FROM customers WHERE router_id=? AND status_koneksi='online'",[router.id]);
@@ -65,7 +75,7 @@ async function syncConnections() {
           updated++;
         }
       }
-      await queryExec("UPDATE routers SET status='online',last_check=datetime('now','localtime') WHERE id=?",[router.id]);
+      await queryExec("UPDATE routers SET status='online',last_check=? WHERE id=?",[nowJakarta(),router.id]);
     } catch (e) { console.error('[cron sync]',e); }
     finally { client.disconnect(); }
   }
@@ -73,7 +83,10 @@ async function syncConnections() {
 }
 
 async function autoIsolir() {
-  const customers = await queryAll("SELECT c.id,c.pppoe_username,c.router_id,c.nama_pelanggan FROM customers c WHERE c.status='aktif' AND EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id=c.id AND i.status NOT IN ('paid','lunas') AND date(i.batas_bayar)<date('now','localtime'))");
+  // Jatuh tempo dinilai terhadap hari ini Asia/Jakarta yang dihitung di
+  // aplikasi (parameter), bukan date('now','localtime') server/DB.
+  const today = todayJakarta();
+  const customers = await queryAll("SELECT c.id,c.pppoe_username,c.router_id,c.nama_pelanggan FROM customers c WHERE c.status='aktif' AND EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id=c.id AND i.status NOT IN ('paid','lunas') AND date(i.batas_bayar)<?)", [today]);
   let count=0, failed=0, queued=0;
   for (const customer of customers) {
     if (!customer.router_id || !customer.pppoe_username) { failed++; continue; }
@@ -84,8 +97,8 @@ async function autoIsolir() {
     const claim = await queryExec(
       `UPDATE customers SET status='isolir' WHERE id=? AND status='aktif'
        AND EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id=customers.id
-                   AND i.status NOT IN ('paid','lunas') AND date(i.batas_bayar)<date('now','localtime'))`,
-      [customer.id],
+                   AND i.status NOT IN ('paid','lunas') AND date(i.batas_bayar)<?)`,
+      [customer.id, today],
     );
     if (!claim.changes) continue;
     const result = await applyPppoeEnsure(Number(customer.id));
@@ -148,7 +161,7 @@ export async function saveCronSettings(body: Record<string,any>) {
   for (const def of defs) {
     const ek=`cron_${def.key}_enabled`, ik=`cron_${def.key}_interval_min`;
     if (Object.hasOwn(body,ek)) await saveSetting(ek,body[ek] === true || body[ek] === 1 || body[ek] === '1' ? '1':'0');
-    if (Object.hasOwn(body,ik)) await saveSetting(ik,String(Math.max(1,Math.trunc(Number(body[ik]) || 1))));
+    if (Object.hasOwn(body,ik)) await saveSetting(ik,String(clampInterval(def.key, body[ik], def.interval)));
   }
 }
 

@@ -1,7 +1,6 @@
 // Ported from TailAdmin free-nextjs-admin-dashboard (MIT) — layout/header/user-dropdown
 // Disesuaikan: avatar inisial (tidak ada foto), menu radix yang sudah ada, logout dari props.
 "use client";
-// @ts-nocheck
 import * as React from "react";
 import {
   DropdownMenu,

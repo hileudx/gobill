@@ -1,5 +1,4 @@
 "use client";
-// @ts-nocheck
 import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { useRouter } from '@/lib/router';
@@ -33,10 +32,11 @@ export default function RegisterForm({ packages, routers, prefillPppoe, prefillR
   }
   async function submit(e:any){
     e.preventDefault(); setBusy(true);
-    const idPelanggan = (form.username_pppoe||'').trim();
     const fd = new FormData();
     fd.append('name', form.name); fd.append('address', form.address||''); fd.append('phone', form.phone||'');
-    fd.append('username_pppoe', form.username_pppoe||''); fd.append('password_pppoe', idPelanggan);
+    // Password PPPoE tidak dikirim: password default sama dengan username
+    // (keputusan pemilik); secret lama passwordnya tidak diubah.
+    fd.append('username_pppoe', form.username_pppoe||''); fd.append('password_pppoe', '');
     if (form.router_id) fd.append('router_id', String(form.router_id));
     fd.append('package_id', String(form.package_id||''));
     if (foto) fd.append('foto_rumah', foto);
@@ -45,8 +45,8 @@ export default function RegisterForm({ packages, routers, prefillPppoe, prefillR
     const ok = !!res?.ok;
     setBusy(false);
     if(!ok||data.success===false){ toast.error(data.message||'Gagal menambahkan'); return; }
-    toast.success(data.message||'Pelanggan ditambahkan');
     const newId = data.id ?? data.customer_id;
+    toast.success(data.message||'Pelanggan ditambahkan');
     if(newId){ window.location.replace(`/customers/detail?id=${newId}`); } else { router.push('/customers?status=aktif'); }
   }
   return (
@@ -75,7 +75,7 @@ export default function RegisterForm({ packages, routers, prefillPppoe, prefillR
             <p className="text-xs text-muted-foreground">PNG/JPG/GIF/WebP, maks 5 MB. Boleh dikosongkan.</p>
             {fotoPreview ? <div className="flex items-center gap-3 pt-1"><img src={fotoPreview} alt="Preview foto rumah" className="h-20 w-28 rounded-md border object-cover" /><Button type="button" size="sm" variant="outline" onClick={() => { setFoto(null); setFotoPreview(''); const el = document.getElementById('r-foto') as HTMLInputElement | null; if (el) el.value = ''; }}>Hapus foto</Button></div> : null}
           </div>
-          <p className="text-xs text-muted-foreground sm:col-span-2">ID Pelanggan dipakai sebagai username &amp; password PPPoE di MikroTik. Kosongkan bila ingin ID dibuat otomatis.</p>
+          <p className="text-xs text-muted-foreground sm:col-span-2">ID Pelanggan adalah username PPPoE di MikroTik, dan password PPPoE-nya sama dengan ID tersebut. Kosongkan ID bila ingin dibuat otomatis dengan format tahunbulantanggaljammenitdetik (mis. 20261224133009); passwordnya mengikuti ID itu. Bila secret sudah ada di MikroTik, password lamanya tidak diubah.</p>
           <div className="flex gap-2 sm:col-span-2 pt-2"><Button type="submit" disabled={busy}>{busy?<Loader2 className="animate-spin"/>:null}Tambah Pelanggan</Button></div>
         </form>
       </CardContent>

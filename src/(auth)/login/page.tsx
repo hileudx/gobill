@@ -1,5 +1,4 @@
 "use client";
-// @ts-nocheck
 import * as React from 'react';
 import LoginForm from './LoginForm';
 import { probeSession } from '@/lib/client/api';

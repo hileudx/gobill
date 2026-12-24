@@ -1,5 +1,4 @@
 "use client";
-// @ts-nocheck
 import * as React from 'react';
 import { toast } from 'sonner';
 import { Download, Loader2, Upload } from 'lucide-react';

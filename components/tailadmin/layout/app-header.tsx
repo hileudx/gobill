@@ -2,7 +2,6 @@
 // Disesuaikan: search berfungsi (ke /customers?q=), tanpa dropdown notifikasi contoh,
 // ikon lucide, router internal.
 "use client";
-// @ts-nocheck
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

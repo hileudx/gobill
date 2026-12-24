@@ -1,5 +1,4 @@
 "use client";
-// @ts-nocheck
 import { apiFetch } from '@/lib/client/api';
 import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
 import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label"; import { Loader2 } from 'lucide-react';
@@ -13,7 +12,7 @@ export default function RouterForm({onSuccess,onCancel}:any){
  <div className="space-y-1.5"><Label htmlFor="r-ip">IP Address</Label><Input id="r-ip" value={f.ip} onChange={e=>set('ip',e.target.value)} required placeholder="192.168.88.1"/></div>
  <div className="space-y-1.5"><Label htmlFor="r-user">Username API</Label><Input id="r-user" value={f.username} onChange={e=>set('username',e.target.value)} required/></div>
  <div className="space-y-1.5"><Label htmlFor="r-pass">Password API</Label><Input id="r-pass" type="password" value={f.password} onChange={e=>set('password',e.target.value)} required/></div>
- <div className="space-y-1.5"><Label htmlFor="r-port">Port API</Label><Input id="r-port" type="number" value={f.port} onChange={e=>set('port',e.target.value)}/></div>
+ <div className="space-y-1.5"><Label htmlFor="r-port">Port API</Label><Input id="r-port" type="number" min="1" max="65535" value={f.port} onChange={e=>set('port',e.target.value)}/></div>
  <div className="space-y-1.5"><Label htmlFor="r-rport">Port Remote Pelanggan</Label><Input id="r-rport" type="number" min="1024" max="65535" value={f.remote_port} onChange={e=>set('remote_port',e.target.value)}/></div>
  <div className="flex gap-2 sm:col-span-2"><Button type="submit" disabled={b}>{b?<Loader2 className="animate-spin"/>:null}Tambah Router</Button>{onCancel?<Button type="button" variant="outline" disabled={b} onClick={onCancel}>Batal</Button>:null}</div>
  </form>);

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Helper request terpusat untuk API client.
 // - Credentials same-origin eksplisit.
 // - 401 pada endpoint terproteksi langsung mengarahkan ke /login (sekali).

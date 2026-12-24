@@ -28,15 +28,23 @@ function normalizeTursoUrl(raw: string) {
 
 function toPg(sql: string): string {
   const conv: Array<[RegExp, string]> = [
-    [/\bdatetime\('now',[ \t]*'localtime',[ \t]*'\+'[ \t]*\|\|[ \t]*\?[ \t]*\|\|[ \t]*'[ \t]*(\w+)'\)/gi, "(now() + (($1)::int) * interval '1 $1')"],
+    // '+N unit' dengan N sebagai parameter: '?' dipertahankan agar
+    // numbered() mengisinya; capture $1 hanya nama unit. (Versi lama
+    // menulis (($1)::int) sehingga unit ikut jadi cast — SQL rusak.)
+    [/\bdatetime\('now',[ \t]*'localtime',[ \t]*'\+'[ \t]*\|\|[ \t]*\?[ \t]*\|\|[ \t]*'[ \t]*(\w+)'\)/gi, "(now() + ((?)::int) * interval '1 $1')"],
     [/\bdate\('now',[ \t]*'localtime',[ \t]*'\+?'[ \t]*\|\|[ \t]*\?[ \t]*\|\|[ \t]*'[ \t]*day'\)/gi, "(current_date + (?::int))"],
     [/\bdatetime\('now',[ \t]*'localtime',[ \t]*'\+[ \t]*15 minutes'\)/gi, "(now() + interval '15 minutes')"],
-    [/\bdate\('now',[ \t]*'localtime'[ \t]*,[ \t]*'\+[ \t]*15 minutes'\)/gi, "(current_date + 15)"],
+    // date(...,'+15 minutes') adalah +15 MENIT lalu diambil tanggalnya,
+    // bukan +15 hari (bug lama: "(current_date + 15)").
+    [/\bdate\('now',[ \t]*'localtime'[ \t]*,[ \t]*'\+[ \t]*([0-9]+) (minutes|hours|days)'\)/gi, "((now() + interval '$1 $2')::date)"],
     [/\bdatetime\('now',[ \t]*'localtime',[ \t]*'\+([0-9]+) (minutes|hours|days)'\)/gi, "(now() + interval '$1 $2')"],
     [/\bdatetime\('now',[ \t]*'localtime'\)/gi, 'now()'],
     [/\bdatetime\('now'\)/gi, 'now()'],
     [/\bdate\('now',[ \t]*'localtime'\)/gi, 'current_date'],
-    [/\bdate\(\s*'now'\s*,\s*'localtime'\s*,[^)]*\)/gi, 'current_date'],
+    // Modifier date() lain yang tidak dikenal: jangan diam-diam membuang
+    // modifier (menggeser tanggal target); biarkan Postgres menolaknya
+    // agar ketahuan, bukan salah tanggal senyap. Jalur aplikasi kini
+    // menghitung tanggal target sendiri (lib/server/time.ts).
     [/\bdatetime\('now',[ \t]*'localtime',[ \t]*'\+?([0-9]+) (\w+)'\)/gi, "(now() + interval '$1 $2')"],
     [/\bdatetime\(\s*'now'\s*,\s*'localtime'\s*,[^)]*\)/gi, 'now()'],
     [/\bdatetime\((\w+)\)/gi, '($1)::timestamptz'],
@@ -111,7 +119,8 @@ export async function openDB() {
     sqlite = createClient({ url, authToken: token });
     tursoMode = true;
     usePG = false;
-    console.log('[db] Turso aktif:', url);
+    // URL Turso tidak dilog utuh (host database tidak perlu tersebar di log).
+    console.log('[db] Turso aktif');
     return;
   }
   const dbUrl = !forceSqlite ? (process.env.SUPABASE_DB_URL || process.env.DATABASE_URL || '') : '';
@@ -128,7 +137,8 @@ export async function openDB() {
   sqlite = createClient({ url: 'file:' + dbPath });
   tursoMode = false;
   usePG = false;
-  console.log('[db] SQLite lokal:', dbPath);
+  // Path DB tidak dilog utuh; cukup nama file untuk diagnosis.
+  console.log('[db] SQLite lokal: gobill.sqlite');
 }
 
 export async function queryAll(sqlText: string, params: any[] = [], internal = false): Promise<Row[]> {
@@ -379,23 +389,56 @@ async function seedAdminIfEmpty() {
   console.log(`[init] Super admin awal dibuat: ${username} (password dari env ADMIN_PASSWORD). Hapus ADMIN_PASSWORD dari env setelah login pertama.`);
 }
 
+// Peringatan init terstruktur: kegagalan DDL idempoten (index unik, kolom
+// tambahan, tabel pendukung) tidak boleh diam — jaminan yang hilang harus
+// terlihat di log beserta cara memeriksanya — tetapi juga tidak boleh
+// membuat init gagal total hanya karena data duplikat lama.
+function warnInit(what: string, e: any, remedy: string) {
+  console.warn(`[init] PERINGATAN: ${what} gagal (${e?.message || e}). ${remedy}`);
+}
+function warnUniqueIndex(name: string, e: any, consequence: string, checkQuery: string) {
+  warnInit(`index unik ${name} dibuat`, e,
+    `Kemungkinan ada data duplikat lama, sehingga ${consequence} TIDAK aktif. ` +
+    `Periksa: ${checkQuery} — backup dulu, bersihkan duplikat, lalu restart aplikasi agar index dibuat.`);
+}
+
 async function initDb() {
   await openDB();
   if (usePG) {
-    // Mode Postgres: skema diasumsikan sudah ada; cukup seed admin & default settings bila kosong.
+    // Mode Postgres: skema inti TIDAK dibuat otomatis (hanya tabel
+    // pendukung di bawah yang IF NOT EXISTS). Periksa keberadaan tabel
+    // inti dulu dan gagal dengan pesan remediasi yang jelas, bukan error
+    // "relation does not exist" acak di request pertama.
+    const requiredTables = ['users', 'routers', 'packages', 'customers', 'invoices',
+      'payments', 'settings', 'wa_logs', 'wa_queue', 'odp', 'olts'];
+    const existing = await queryAll(
+      "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()",
+      [], true,
+    );
+    const existingNames = new Set(existing.map(r => String(r.table_name)));
+    const missing = requiredTables.filter(t => !existingNames.has(t));
+    if (missing.length) {
+      throw new Error(
+        `[init] Skema Postgres belum lengkap: tabel ${missing.join(', ')} tidak ditemukan. ` +
+        'GoBill mode Postgres tidak membuat skema inti otomatis. Buat skema inti ' +
+        '(DDL setara jalur SQLite di lib/server/db.ts, sesuaikan tipe SERIAL/timestamp) ' +
+        'atau pulihkan backup database, lalu restart aplikasi. Alternatif: kosongkan ' +
+        'DATABASE_URL/SUPABASE_DB_URL untuk memakai SQLite lokal.',
+      );
+    }
     await seedAdminIfEmpty();
-    await queryExec("ALTER TABLE customers ADD COLUMN IF NOT EXISTS foto_rumah TEXT", [], true).catch(() => {});
-    await queryExec("ALTER TABLE payments ADD COLUMN IF NOT EXISTS metode TEXT DEFAULT ''", [], true).catch(() => {});
-    await queryExec("ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version BIGINT NOT NULL DEFAULT 0", [], true).catch(() => {});
-    await queryExec("ALTER TABLE packages ADD COLUMN IF NOT EXISTS tipe TEXT DEFAULT 'pppoe'", [], true).catch(() => {});
-    await queryExec("ALTER TABLE packages ADD COLUMN IF NOT EXISTS durasi TEXT DEFAULT ''", [], true).catch(() => {});
+    await queryExec("ALTER TABLE customers ADD COLUMN IF NOT EXISTS foto_rumah TEXT", [], true).catch((e: any) => warnInit('kolom customers.foto_rumah ditambahkan', e, 'Upload foto rumah bisa gagal sampai kolom ini ada.'));
+    await queryExec("ALTER TABLE payments ADD COLUMN IF NOT EXISTS metode TEXT DEFAULT ''", [], true).catch((e: any) => warnInit('kolom payments.metode ditambahkan', e, 'Pencatatan metode pembayaran bisa gagal sampai kolom ini ada.'));
+    await queryExec("ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version BIGINT NOT NULL DEFAULT 0", [], true).catch((e: any) => warnInit('kolom users.session_version ditambahkan', e, 'Pencabutan sesi bisa gagal sampai kolom ini ada.'));
+    await queryExec("ALTER TABLE packages ADD COLUMN IF NOT EXISTS tipe TEXT DEFAULT 'pppoe'", [], true).catch((e: any) => warnInit('kolom packages.tipe ditambahkan', e, 'Pembedaan paket PPPoE/hotspot bisa gagal sampai kolom ini ada.'));
+    await queryExec("ALTER TABLE packages ADD COLUMN IF NOT EXISTS durasi TEXT DEFAULT ''", [], true).catch((e: any) => warnInit('kolom packages.durasi ditambahkan', e, 'Paket hotspot berdurasi bisa gagal sampai kolom ini ada.'));
     await queryExec(`CREATE TABLE IF NOT EXISTS hotspot_vouchers (
       id SERIAL PRIMARY KEY, router_id INTEGER, package_id INTEGER, batch_id TEXT DEFAULT '',
       username TEXT NOT NULL, password TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT 'voucher',
       profile TEXT NOT NULL DEFAULT 'default', nama_paket TEXT DEFAULT '', harga REAL NOT NULL DEFAULT 0,
       durasi TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'aktif', created_by INTEGER, created_at TEXT DEFAULT ''
-    )`, [], true).catch(() => {});
-    await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_hotspot_router_username ON hotspot_vouchers(router_id, username)', [], true).catch(() => {});
+    )`, [], true).catch((e: any) => warnInit('tabel hotspot_vouchers dibuat', e, 'Fitur voucher hotspot akan error sampai tabel ini ada.'));
+    await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_hotspot_router_username ON hotspot_vouchers(router_id, username)', [], true).catch((e: any) => warnUniqueIndex('uq_hotspot_router_username', e, 'jaminan username voucher unik per router', 'SELECT router_id, username, COUNT(*) AS c FROM hotspot_vouchers GROUP BY router_id, username HAVING COUNT(*) > 1;'));
     // Outbox sinkronisasi DB<->MikroTik, lease cron/WA, idempotency batch
     // hotspot, dan kolom antrean WA (invoice_id + dedup_key). Semua
     // idempoten; kegagalan index unik dedup_key diperingatkan, bukan crash.
@@ -405,21 +448,21 @@ async function initDb() {
       status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
       last_error TEXT NOT NULL DEFAULT '', next_attempt_at TEXT,
       created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT ''
-    )`, [], true).catch(() => {});
+    )`, [], true).catch((e: any) => warnInit('tabel sync_jobs dibuat', e, 'Outbox sinkronisasi MikroTik akan error sampai tabel ini ada.'));
     await queryExec(`CREATE TABLE IF NOT EXISTS cron_leases (
       name TEXT PRIMARY KEY, token TEXT NOT NULL DEFAULT '', expires_at TEXT, acquired_at TEXT
-    )`, [], true).catch(() => {});
+    )`, [], true).catch((e: any) => warnInit('tabel cron_leases dibuat', e, 'Lease cron/antrean WA akan error sampai tabel ini ada.'));
     await queryExec(`CREATE TABLE IF NOT EXISTS hotspot_batches (
       idempotency_key TEXT PRIMARY KEY, batch_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT ''
-    )`, [], true).catch(() => {});
-    await queryExec('CREATE INDEX IF NOT EXISTS idx_sync_jobs_due ON sync_jobs(status, next_attempt_at)', [], true).catch(() => {});
-    await queryExec("ALTER TABLE hotspot_vouchers ADD COLUMN IF NOT EXISTS sync_status TEXT NOT NULL DEFAULT 'synced'", [], true).catch(() => {});
-    await queryExec('ALTER TABLE wa_queue ADD COLUMN IF NOT EXISTS invoice_id INTEGER', [], true).catch(() => {});
-    await queryExec('ALTER TABLE wa_queue ADD COLUMN IF NOT EXISTS dedup_key TEXT', [], true).catch(() => {});
+    )`, [], true).catch((e: any) => warnInit('tabel hotspot_batches dibuat', e, 'Idempotency generate voucher akan error sampai tabel ini ada.'));
+    await queryExec('CREATE INDEX IF NOT EXISTS idx_sync_jobs_due ON sync_jobs(status, next_attempt_at)', [], true).catch((e: any) => warnInit('index idx_sync_jobs_due dibuat', e, 'Query outbox sinkronisasi bisa lambat, fungsi tetap jalan.'));
+    await queryExec("ALTER TABLE hotspot_vouchers ADD COLUMN IF NOT EXISTS sync_status TEXT NOT NULL DEFAULT 'synced'", [], true).catch((e: any) => warnInit('kolom hotspot_vouchers.sync_status ditambahkan', e, 'Status sinkronisasi voucher bisa gagal sampai kolom ini ada.'));
+    await queryExec('ALTER TABLE wa_queue ADD COLUMN IF NOT EXISTS invoice_id INTEGER', [], true).catch((e: any) => warnInit('kolom wa_queue.invoice_id ditambahkan', e, 'Validasi ulang antrean WA per tagihan bisa gagal sampai kolom ini ada.'));
+    await queryExec('ALTER TABLE wa_queue ADD COLUMN IF NOT EXISTS dedup_key TEXT', [], true).catch((e: any) => warnInit('kolom wa_queue.dedup_key ditambahkan', e, 'Dedupe antrean WA bisa gagal sampai kolom ini ada.'));
     await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_wa_queue_dedup ON wa_queue(dedup_key)', [], true).catch((e: any) => {
       console.warn(`[init] PERINGATAN: index unik uq_wa_queue_dedup gagal dibuat (${e?.message || e}). Kemungkinan ada wa_queue.dedup_key duplikat lama, sehingga dedupe antrean WA TIDAK dijamin index. Periksa: SELECT dedup_key, COUNT(*) AS c FROM wa_queue WHERE dedup_key IS NOT NULL GROUP BY dedup_key HAVING COUNT(*) > 1; — backup dulu, bersihkan duplikat, lalu restart aplikasi.`);
     });
-    await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_customer_periode ON invoices(customer_id, periode_bulan)', [], true).catch(() => {});
+    await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_customer_periode ON invoices(customer_id, periode_bulan)', [], true).catch((e: any) => warnUniqueIndex('uq_invoices_customer_periode', e, 'jaminan satu tagihan per pelanggan per periode', 'SELECT customer_id, periode_bulan, COUNT(*) AS c FROM invoices GROUP BY customer_id, periode_bulan HAVING COUNT(*) > 1;'));
     // Satu baris payments per tagihan (pelunasan penuh; tidak ada pembayaran
     // parsial di aplikasi ini). Ini pagar terakhir anti pembayaran ganda di
     // samping transaksi kondisional di pay_invoice. Sengaja toleran-gagal:
@@ -428,13 +471,39 @@ async function initDb() {
     await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_invoice ON payments(invoice_id)', [], true).catch((e: any) => {
       console.warn(`[init] PERINGATAN: index unik uq_payments_invoice gagal dibuat (${e?.message || e}). Kemungkinan ada payments duplikat lama untuk invoice_id yang sama, sehingga perlindungan anti pembayaran ganda dari index TIDAK aktif (transaksi kondisional pay_invoice tetap berjalan). Periksa: SELECT invoice_id, COUNT(*) AS c FROM payments GROUP BY invoice_id HAVING COUNT(*) > 1; — backup dulu, hapus baris duplikat yang salah (sisakan satu yang benar per tagihan), lalu restart aplikasi agar index dibuat.`);
     });
+    // Username PPPoE unik (case-insensitive, abaikan kosong): pagar
+    // konkuren di samping cek aplikasi. Toleran-gagal seperti
+    // uq_payments_invoice: duplikat lama tidak membuat init gagal total,
+    // tapi kegagalannya diperingatkan keras. Nomor WA ternormalisasi
+    // TIDAK di-index: tidak ada kolom ternormalisasi dan normalisasi
+    // 08->62 tidak bisa dinyatakan portabel sebagai expression index
+    // SQLite/Postgres tanpa migrasi kolom baru; cek aplikasi tetap jalan.
+    await queryExec("CREATE UNIQUE INDEX IF NOT EXISTS uq_customers_pppoe_username ON customers(lower(pppoe_username)) WHERE pppoe_username IS NOT NULL AND pppoe_username <> ''", [], true).catch((e: any) => {
+      console.warn(`[init] PERINGATAN: index unik uq_customers_pppoe_username gagal dibuat (${e?.message || e}). Kemungkinan ada pppoe_username duplikat lama, sehingga jaminan username PPPoE unik TIDAK aktif (cek aplikasi tetap berjalan, tapi bisa ditembus konkuren). Periksa: SELECT lower(pppoe_username) AS u, COUNT(*) AS c FROM customers WHERE pppoe_username IS NOT NULL AND pppoe_username <> '' GROUP BY lower(pppoe_username) HAVING COUNT(*) > 1; — backup dulu, perbaiki username duplikat, lalu restart aplikasi agar index dibuat.`);
+    });
     for (const [k, v] of Object.entries(defaultSettings)) {
-      await queryExec('INSERT INTO settings (kunci,nilai) VALUES (?,?) ON CONFLICT(kunci) DO NOTHING', [k, v], true).catch(() => {});
+      await queryExec('INSERT INTO settings (kunci,nilai) VALUES (?,?) ON CONFLICT(kunci) DO NOTHING', [k, v], true)
+        .catch((e: any) => warnInit(`setting default ${k} disimpan`, e, 'Nilai default setting ini mungkin kosong.'));
     }
     return;
   }
 
   // SQLite / Turso
+  // Foreign key eksplisit ON untuk SQLite lokal agar ON DELETE
+  // CASCADE/SET NULL dan penolakan referensi menggantung benar-benar
+  // berlaku (libsql lokal saat ini default ON dan pragma bertahan antar
+  // execute/transaksi — diverifikasi di scripts/test-db-init-s5.mjs —
+  // tetapi jangan bergantung pada default itu). Untuk Turso remote
+  // pragma per-koneksi tidak dijamin bertahan antar request HTTP, jadi
+  // tidak diklaim: integritas di sana bertumpu pada guard aplikasi.
+  if (!tursoMode) {
+    await sqlite!.execute('PRAGMA foreign_keys=ON');
+    const fk = await sqlite!.execute('PRAGMA foreign_keys');
+    const fkOn = Number((fk.rows[0] as any)?.foreign_keys ?? 0) === 1;
+    if (!fkOn) {
+      console.warn('[init] PERINGATAN: PRAGMA foreign_keys tidak aktif di SQLite lokal; cascade/set-null dan penolakan FK menggantung TIDAK dijamin engine.');
+    }
+  }
   const stmts = [
     `CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL,
@@ -496,12 +565,10 @@ async function initDb() {
       sync_status TEXT NOT NULL DEFAULT 'synced',
       created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, created_at TEXT DEFAULT (datetime('now','localtime'))
     )`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS uq_hotspot_router_username ON hotspot_vouchers(router_id, username)`,
     `CREATE INDEX IF NOT EXISTS idx_customers_status ON customers(status)`,
     `CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices(customer_id)`,
     `CREATE INDEX IF NOT EXISTS idx_invoices_periode ON invoices(periode_bulan)`,
     `CREATE INDEX IF NOT EXISTS idx_wa_queue_status ON wa_queue(status, scheduled_at)`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_customer_periode ON invoices(customer_id, periode_bulan)`,
     // Outbox sinkronisasi DB<->MikroTik (retry oleh cron sync_jobs).
     `CREATE TABLE IF NOT EXISTS sync_jobs (
       id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}',
@@ -521,15 +588,31 @@ async function initDb() {
     )`,
   ];
   for (const s of stmts) await sqlite!.execute(s);
-  await sqlite!.execute("ALTER TABLE users ADD COLUMN permissions TEXT NOT NULL DEFAULT ''").catch(() => {});
-  await sqlite!.execute("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0").catch(() => {});
-  await sqlite!.execute("ALTER TABLE customers ADD COLUMN foto_rumah TEXT").catch(() => {});
-  await sqlite!.execute("ALTER TABLE payments ADD COLUMN metode TEXT DEFAULT ''").catch(() => {});
-  await sqlite!.execute("ALTER TABLE packages ADD COLUMN tipe TEXT NOT NULL DEFAULT 'pppoe'").catch(() => {});
-  await sqlite!.execute("ALTER TABLE packages ADD COLUMN durasi TEXT NOT NULL DEFAULT ''").catch(() => {});
-  await sqlite!.execute("ALTER TABLE hotspot_vouchers ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'synced'").catch(() => {});
-  await sqlite!.execute('ALTER TABLE wa_queue ADD COLUMN invoice_id INTEGER').catch(() => {});
-  await sqlite!.execute('ALTER TABLE wa_queue ADD COLUMN dedup_key TEXT').catch(() => {});
+  // Kolom tambahan idempoten: "duplicate column" berarti kolom sudah ada
+  // (normal), error lain diperingatkan — bukan ditelan diam.
+  const addColumn = async (sql: string, what: string) => {
+    await sqlite!.execute(sql).catch((e: any) => {
+      if (!/duplicate column/i.test(String(e?.message || e))) {
+        warnInit(what, e, 'Fitur terkait bisa gagal sampai kolom ini ada.');
+      }
+    });
+  };
+  await addColumn("ALTER TABLE users ADD COLUMN permissions TEXT NOT NULL DEFAULT ''", 'kolom users.permissions ditambahkan');
+  await addColumn('ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0', 'kolom users.session_version ditambahkan');
+  await addColumn('ALTER TABLE customers ADD COLUMN foto_rumah TEXT', 'kolom customers.foto_rumah ditambahkan');
+  await addColumn("ALTER TABLE payments ADD COLUMN metode TEXT DEFAULT ''", 'kolom payments.metode ditambahkan');
+  await addColumn("ALTER TABLE packages ADD COLUMN tipe TEXT NOT NULL DEFAULT 'pppoe'", 'kolom packages.tipe ditambahkan');
+  await addColumn("ALTER TABLE packages ADD COLUMN durasi TEXT NOT NULL DEFAULT ''", 'kolom packages.durasi ditambahkan');
+  await addColumn("ALTER TABLE hotspot_vouchers ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'synced'", 'kolom hotspot_vouchers.sync_status ditambahkan');
+  await addColumn('ALTER TABLE wa_queue ADD COLUMN invoice_id INTEGER', 'kolom wa_queue.invoice_id ditambahkan');
+  await addColumn('ALTER TABLE wa_queue ADD COLUMN dedup_key TEXT', 'kolom wa_queue.dedup_key ditambahkan');
+  // Index unik kritis di luar loop stmts dan toleran-gagal (pola
+  // uq_payments_invoice): sebelumnya di dalam stmts sehingga duplikat
+  // lama membuat init gagal total dan semua request error.
+  await sqlite!.execute('CREATE UNIQUE INDEX IF NOT EXISTS uq_hotspot_router_username ON hotspot_vouchers(router_id, username)')
+    .catch((e: any) => warnUniqueIndex('uq_hotspot_router_username', e, 'jaminan username voucher unik per router', 'SELECT router_id, username, COUNT(*) AS c FROM hotspot_vouchers GROUP BY router_id, username HAVING COUNT(*) > 1;'));
+  await sqlite!.execute('CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_customer_periode ON invoices(customer_id, periode_bulan)')
+    .catch((e: any) => warnUniqueIndex('uq_invoices_customer_periode', e, 'jaminan satu tagihan per pelanggan per periode', 'SELECT customer_id, periode_bulan, COUNT(*) AS c FROM invoices GROUP BY customer_id, periode_bulan HAVING COUNT(*) > 1;'));
   await sqlite!.execute('CREATE UNIQUE INDEX IF NOT EXISTS uq_wa_queue_dedup ON wa_queue(dedup_key)').catch((e: any) => {
     console.warn(`[init] PERINGATAN: index unik uq_wa_queue_dedup gagal dibuat (${e?.message || e}). Kemungkinan ada wa_queue.dedup_key duplikat lama, sehingga dedupe antrean WA TIDAK dijamin index. Periksa: SELECT dedup_key, COUNT(*) AS c FROM wa_queue WHERE dedup_key IS NOT NULL GROUP BY dedup_key HAVING COUNT(*) > 1; — backup dulu, bersihkan duplikat, lalu restart aplikasi.`);
   });
@@ -541,6 +624,13 @@ async function initDb() {
   // hilang.
   await sqlite!.execute('CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_invoice ON payments(invoice_id)').catch((e: any) => {
     console.warn(`[init] PERINGATAN: index unik uq_payments_invoice gagal dibuat (${e?.message || e}). Kemungkinan ada payments duplikat lama untuk invoice_id yang sama, sehingga perlindungan anti pembayaran ganda dari index TIDAK aktif (transaksi kondisional pay_invoice tetap berjalan). Periksa: SELECT invoice_id, COUNT(*) AS c FROM payments GROUP BY invoice_id HAVING COUNT(*) > 1; — backup dulu, hapus baris duplikat yang salah (sisakan satu yang benar per tagihan), lalu restart aplikasi agar index dibuat.`);
+  });
+
+  // Username PPPoE unik (case-insensitive, abaikan kosong), toleran-gagal
+  // seperti uq_payments_invoice di atas. Lihat catatan nomor WA di jalur
+  // Postgres: tanpa kolom ternormalisasi, index WA tidak dibuat.
+  await sqlite!.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_customers_pppoe_username ON customers(lower(pppoe_username)) WHERE pppoe_username IS NOT NULL AND pppoe_username <> ''").catch((e: any) => {
+    console.warn(`[init] PERINGATAN: index unik uq_customers_pppoe_username gagal dibuat (${e?.message || e}). Kemungkinan ada pppoe_username duplikat lama, sehingga jaminan username PPPoE unik TIDAK aktif (cek aplikasi tetap berjalan, tapi bisa ditembus konkuren). Periksa: SELECT lower(pppoe_username) AS u, COUNT(*) AS c FROM customers WHERE pppoe_username IS NOT NULL AND pppoe_username <> '' GROUP BY lower(pppoe_username) HAVING COUNT(*) > 1; — backup dulu, perbaiki username duplikat, lalu restart aplikasi agar index dibuat.`);
   });
 
   await seedAdminIfEmpty();

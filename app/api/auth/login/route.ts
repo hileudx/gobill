@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { queryOne } from '@/lib/server/db';
-import { fail, ok, setSessionCookie } from '@/lib/server/auth';
+import { checkSameOrigin, fail, ok, setSessionCookie } from '@/lib/server/auth';
 
 const dummyHash = bcrypt.hashSync('gobill-dummy-password-bukan-asli', 10);
 
@@ -92,20 +92,17 @@ function clientIp(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const originError = checkSameOrigin(req);
+  if (originError) return originError;
   try {
     const ip = clientIp(req);
-    let username = '';
-    let password = '';
+    // Login hanya JSON (UI memang JSON): form-encoded lintas situs
+    // (CSRF login) ditolak.
     const ct = req.headers.get('content-type') || '';
-    if (ct.includes('application/json')) {
-      const b = await req.json().catch(() => ({}));
-      username = String(b.username || '');
-      password = String(b.password || '');
-    } else {
-      const form = await req.formData();
-      username = String(form.get('username') || '');
-      password = String(form.get('password') || '');
-    }
+    if (!ct.includes('application/json')) return fail('Login harus memakai JSON.', 415);
+    const b = await req.json().catch(() => ({}));
+    let username = String(b.username || '');
+    const password = String(b.password || '');
     username = username.trim();
     const pairKey = `pair:${ip}|${username.toLowerCase().slice(0, 64)}`;
     // IP tak diketahui (tanpa proxy tepercaya): semua klien berbagi kunci
@@ -136,13 +133,6 @@ export async function POST(req: NextRequest) {
     }
     buckets.delete(pairKey);
     const u = { id: Number(row.id), username: String(row.username), name: String(row.name), role: String(row.role), session_version: Number(row.session_version || 0) };
-    const accept = req.headers.get('accept') || '';
-    if (accept.includes('text/html') && !ct.includes('application/json')) {
-      const { NextResponse } = await import('next/server');
-      const nres = NextResponse.redirect(new URL('/dashboard', req.url), 302);
-      setSessionCookie(nres, req, u);
-      return nres;
-    }
     const res = ok('Login berhasil.');
     setSessionCookie(res, req, u);
     return res;

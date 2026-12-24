@@ -16,6 +16,18 @@ npm run dev
 
 Buka: `http://localhost:3000`
 
+Pemeriksaan lokal (tanpa CI):
+
+```bash
+npm test                 # uji regresi (race pembayaran, trap RouterOS, WA, auth, waktu Jakarta, validasi, init DB dummy)
+npm run typecheck        # tsc --noEmit (npm run lint adalah alias ini, bukan ESLint)
+npm run check:endpoints  # rujukan /api di UI vs route yang ada
+```
+
+ESLint belum dipasang: menambah dependensi + konfigurasi + membersihkan
+temuannya adalah pekerjaan tersendiri; untuk sekarang typecheck penuh
+(tanpa `@ts-nocheck`) dan test di atas yang jadi pagar.
+
 ## Build & jalankan (produksi)
 
 ```bash
@@ -38,6 +50,8 @@ TURSO_AUTH_TOKEN=<token>
 # DATABASE_URL=...
 # Paksa SQLite lokal:
 # GOBILL_FORCE_SQLITE=1
+# Direktori data SQLite lokal + uploads (default ./data):
+# GOBILL_DATA_DIR=/var/lib/gobill
 
 # HANYA di belakang reverse proxy/tunnel tepercaya (header X-Forwarded-For
 # dan X-Real-IP dipercaya untuk rate-limit login & deteksi HTTPS):
@@ -114,4 +128,6 @@ data/gobill.sqlite   # database SQLite lokal
 
 Stack aplikasi: Next.js full-stack (App Router + Route Handlers). Fitur mencakup auth, dashboard, pelanggan (termasuk import CSV dan unggah foto lokal), paket, router/MikroTik RouterOS (tes koneksi, PPP secret, profil, sinkronisasi, remote modem), tagihan/pembayaran, pengguna, profil, topologi, OLT, unmanaged PPPoE, cron scheduler, serta gateway WA/GOWA (status, QR, pesan teks/gambar, template, dan antrean) dalam modul Node.js.
 
-Kwitansi gambar dirender lokal dan dapat dikirim sebagai gambar melalui GOWA. Integrasi penyimpanan Cloudflare R2 belum dipindahkan; foto dan kwitansi disimpan lokal di `data/uploads`. Pastikan kredensial router dan gateway hanya diakses oleh role berizin, dan set `SESSION_SECRET` yang kuat sebelum publikasi.
+Kwitansi gambar dirender lokal dan dapat dikirim sebagai gambar melalui GOWA. Tidak ada integrasi object storage/R2 (variabel `R2_*` tidak dipakai kode); foto dan kwitansi disimpan lokal di `<GOBILL_DATA_DIR>/uploads` (default `data/uploads`) — ikutkan direktori itu ke backup. Pastikan kredensial router dan gateway hanya diakses oleh role berizin, dan set `SESSION_SECRET` yang kuat sebelum publikasi.
+
+Zona waktu bisnis aplikasi adalah **Asia/Jakarta** secara eksplisit (jatuh tempo, auto-isolir, jadwal antrean WA, tanggal tagihan/pembayaran), dihitung di aplikasi dan dikirim ke database sebagai parameter — timezone server/database tidak perlu disetel WIB dan tidak mengubah perilaku.

@@ -1,3 +1,5 @@
+import { todayJakarta } from './time';
+
 // Helper ekspor CSV server-side.
 // - BOM UTF-8 + CRLF supaya Excel (Windows) membaca karakter Indonesia rapi.
 // - Escaping RFC 4180: sel berisi koma/kutip/baris baru dibungkus kutip,
@@ -25,7 +27,7 @@ export function buildCsv(headers: string[], rows: unknown[][]): string {
 
 /** Tanggal hari ini Asia/Jakarta (YYYY-MM-DD) untuk nama file ekspor. */
 export function csvDateSuffix(): string {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  return todayJakarta();
 }
 
 export function csvResponse(filename: string, headers: string[], rows: unknown[][], truncated: boolean): Response {

@@ -1,7 +1,6 @@
 // Ported from TailAdmin free-nextjs-admin-dashboard (MIT) — layout/app-layout/sidebar/*
 // Disesuaikan: data menu dari permission GoBill, Link router internal, ikon lucide.
 "use client";
-// @ts-nocheck
 import * as React from "react";
 import {
   Sidebar,

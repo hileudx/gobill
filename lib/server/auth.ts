@@ -98,7 +98,51 @@ export function ok(message: string, extra: any = {}) {
   return json({ success: true, message, ...extra });
 }
 
+// Cek Origin terpusat anti-CSRF (S7), dipanggil requireUser (semua route
+// terautentikasi) dan eksplisit di login/logout. Aturan: method non-GET
+// dengan Origin yang host-nya beda -> 403; Sec-Fetch-Site: cross-site ->
+// 403; Origin absen lolos (klien non-browser / same-origin lama), karena
+// cookie sesi SameSite=Strict tetap jadi pagar utama.
+export function checkSameOrigin(req: NextRequest): NextResponse | null {
+  if ((req.method || 'GET').toUpperCase() === 'GET') return null;
+  const fetchSite = (req.headers.get('sec-fetch-site') || '').trim().toLowerCase();
+  if (fetchSite === 'cross-site') return fail('Permintaan lintas situs ditolak.', 403);
+  const origin = (req.headers.get('origin') || '').trim();
+  if (!origin) return null;
+  let originHost = '';
+  try { originHost = new URL(origin).host.toLowerCase(); } catch { return fail('Origin tidak valid.', 403); }
+  const hosts = new Set<string>();
+  const host = (req.headers.get('host') || '').trim().toLowerCase();
+  if (host) hosts.add(host);
+  if (req.nextUrl?.host) hosts.add(req.nextUrl.host.toLowerCase());
+  // Di belakang proxy/tunnel tepercaya, Host bisa berupa host internal
+  // sedangkan Origin memakai host publik: terima x-forwarded-host.
+  if (process.env.TRUST_PROXY === '1') {
+    const fwd = (req.headers.get('x-forwarded-host') || '').split(',')[0].trim().toLowerCase();
+    if (fwd) hosts.add(fwd);
+  }
+  if (!originHost || (hosts.size && !hosts.has(originHost))) return fail('Origin tidak cocok.', 403);
+  return null;
+}
+
+// Error 500 generik untuk klien; detail hanya ke log server (S7).
+export function serverError(context: string, e: unknown, message = 'Terjadi kesalahan server.') {
+  console.error(context, e);
+  return fail(message, 500);
+}
+
+// Saring IP/host dari pesan operator (mis. trap MikroTik) sebelum dikirim
+// ke klien, tanpa membuang isi pesannya.
+export function sanitizeOperatorMessage(message: string): string {
+  return String(message || '')
+    .replace(/https?:\/\/[^\s'")]+/gi, '[url]')
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, '[IP]')
+    .replace(/\b(?=[0-9a-f:]*[a-f])[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,}\b/gi, '[IP]');
+}
+
 export async function requireUser(req: NextRequest): Promise<SessionUser | NextResponse> {
+  const originError = checkSameOrigin(req);
+  if (originError) return originError;
   const r = await freshUser(req);
   if (r.status === 'unavailable') return fail('Server sibuk, silakan coba lagi.', 503);
   if (r.status !== 'ok' || !r.user) return fail('Session habis. Silakan login ulang.', 401);
@@ -163,7 +207,7 @@ export const capabilityRegistry: CapDef[] = [
   { key: 'remote.customer', label: 'Remote pelanggan (PPPoE)' },
   { key: 'pppoe.view', label: 'Lihat daftar secret PPPoE' },
   { key: 'topologi.view', label: 'Lihat topologi ODP' },
-  { key: 'topologi.manage', label: 'Ubah topologi ODP' },
+  { key: 'topologi.manage', label: 'Tambah/ubah/hapus ODP (topologi)' },
   { key: 'unmanaged.view', label: 'Lihat unmanaged device' },
   { key: 'wa.send', label: 'Kirim WA (tagihan/kwitansi)' },
   { key: 'wa.settings', label: 'Pengaturan WA' },
@@ -173,7 +217,7 @@ export const capabilityRegistry: CapDef[] = [
   { key: 'wa.resend', label: 'Kirim ulang pesan WA gagal' },
   { key: 'wa.queue', label: 'Proses antrean WA' },
   { key: 'cron.view', label: 'Lihat cron/scheduler' },
-  { key: 'cron.run', label: 'Jalankan cron manual' },
+  { key: 'cron.run', label: 'Jalankan & atur cron' },
   { key: 'mikrotik.test', label: 'Tes koneksi MikroTik' },
   { key: 'olt.view', label: 'Lihat daftar OLT' },
   { key: 'olt.manage', label: 'Tambah/ubah/hapus OLT' },

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { queryAll, queryExec, queryOne } from '@/lib/server/db';
 import { fail, json, requireCap } from '@/lib/server/auth';
+import { nowJakarta } from '@/lib/server/time';
 
 function parseCSV(input: string): string[][] {
   const rows: string[][] = [];
@@ -25,15 +26,27 @@ function normalizePhone(phone: string) {
   return digits;
 }
 
+// Batas impor: cegah payload raksasa menghabiskan memori/waktu proses.
+// 1 MB teks / 2000 baris data jauh di atas kebutuhan impor pelanggan
+// manual lewat textarea; pecah file yang lebih besar jadi beberapa impor.
+const MAX_CSV_BYTES = 1024 * 1024;
+const MAX_CSV_ROWS = 2000;
+
 export async function POST(req: NextRequest) {
   const u = await requireCap(req, 'customers.import');
   if (u instanceof Response) return u;
   const body = await req.json().catch(() => ({} as any));
   const csvText = String(body.csv_data || '');
   if (!csvText.trim()) return fail('Data CSV kosong.', 400);
+  if (Buffer.byteLength(csvText, 'utf8') > MAX_CSV_BYTES) {
+    return fail(`Data CSV terlalu besar (maks ${MAX_CSV_BYTES / 1024} KB). Pecah menjadi beberapa impor.`, 413);
+  }
   const parsed = parseCSV(csvText).filter(r => r.some(c => c.trim()));
   const records = parsed.filter((r, i) => !(i === 0 && /^nama\s*$/i.test((r[0] || '').trim())));
   if (!records.length) return fail('Data CSV kosong.', 400);
+  if (records.length > MAX_CSV_ROWS) {
+    return fail(`Data CSV terlalu banyak baris (${records.length} > maks ${MAX_CSV_ROWS}). Pecah menjadi beberapa impor.`, 413);
+  }
 
   const [routers, packages, customers] = await Promise.all([
     queryAll('SELECT id,lokasi_site FROM routers'),
@@ -61,10 +74,18 @@ export async function POST(req: NextRequest) {
     if (phoneNorm && phones.has(phoneNorm)) { skipped++; errors.push(`Lewati (WA sudah terdaftar atas nama ${phones.get(phoneNorm)}): ${name}`); continue; }
     const packageId = pkgMap.get(packageName.toLocaleLowerCase());
     if (!packageId) { skipped++; errors.push(`Lewati (paket tidak dikenal): ${packageName} untuk ${name}`); continue; }
-    const routerId = routerMap.get(routerName.toLocaleLowerCase()) || null;
+    // Router bernama tapi tidak dikenal: baris ditolak & dilaporkan,
+    // bukan disimpan dengan router_id null diam-diam. Kolom router kosong
+    // tetap boleh (pelanggan tanpa router, seperti registrasi manual).
+    let routerId: number | null = null;
+    if (routerName) {
+      const found = routerMap.get(routerName.toLocaleLowerCase());
+      if (!found) { skipped++; errors.push(`Lewati (router tidak dikenal): ${routerName} untuk ${name}`); continue; }
+      routerId = found;
+    }
     if (status !== 'aktif' && status !== 'isolir') status = 'aktif';
     try {
-      await queryExec("INSERT INTO customers (nama_pelanggan,alamat,whatsapp,pppoe_username,router_id,package_id,status,status_koneksi) VALUES (?,?,?,?,?,?,?,'offline')", [name,address,phone,pppoe,routerId,packageId,status]);
+      await queryExec("INSERT INTO customers (nama_pelanggan,alamat,whatsapp,pppoe_username,router_id,package_id,status,status_koneksi,created_at) VALUES (?,?,?,?,?,?,?,'offline',?)", [name,address,phone,pppoe,routerId,packageId,status,nowJakarta()]);
       usernames.add(pppoe.toLowerCase());
       if (phoneNorm) phones.set(phoneNorm, name);
       created++;
@@ -72,7 +93,7 @@ export async function POST(req: NextRequest) {
   }
   return json({
     success: true,
-    message: `Impor selesai: ${created} ditambahkan, ${skipped} dilewati. PERINGATAN: secret PPPoE di MikroTik BELUM dibuat, buat manual per pelanggan/router.`,
-    created, skipped, errors: errors.slice(0, 20),
+    message: `Impor selesai: ${created} ditambahkan, ${skipped} dilewati. PERINGATAN: secret PPPoE di MikroTik BELUM dibuat, buat manual per pelanggan/router dengan password sama dengan username PPPoE-nya, atau edit pelanggan di aplikasi agar secret dibuat otomatis dengan password sama dengan username.`,
+    created, skipped, errors: errors.slice(0, 50),
   });
 }
