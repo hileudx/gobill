@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, test & build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Nilai dummy khusus CI, BUKAN rahasia produksi. Test/build tidak
+      # menyentuh database, MikroTik, atau gateway WA nyata.
+      SESSION_SECRET: ci-dummy-session-secret-bukan-produksi
+      ENCRYPTION_KEY: ci-dummy-encryption-key-bukan-produksi
+      GOBILL_FORCE_SQLITE: "1"
+      GOBILL_DATA_DIR: ${{ runner.temp }}/gobill-ci-data
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependensi (lockfile)
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Cek endpoint UI terdaftar
+        run: npm run check:endpoints
+
+      - name: Test
+        run: npm test
+
+      - name: Build produksi
+        run: npm run build
+
+  audit:
+    name: npm audit (informasi, non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Sengaja non-blocking: temuan CVE lama tidak boleh memerahkan CI dan
+    # memblokir PR sebelum pemilik memutuskan upgrade dependensi. Hasilnya
+    # tetap terlihat di log job ini untuk ditindaklanjuti.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependensi (lockfile)
+        run: npm ci
+
+      - name: Audit dependensi
+        run: npm audit --audit-level=high
