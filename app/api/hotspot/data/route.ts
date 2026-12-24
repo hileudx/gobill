@@ -26,10 +26,15 @@ export async function GET(req: NextRequest) {
     "SELECT COUNT(*) as total, SUM(CASE WHEN v.status='aktif' THEN 1 ELSE 0 END) as aktif FROM hotspot_vouchers v" + whereSql,
     params
   );
+  // Pagination nyata (25/halaman) menggantikan batas diam-diam 500 baris.
+  const perPage = 25;
+  const total = Number(counts?.total || 0);
+  let page = Math.max(1, Math.trunc(Number(sp.get('page') || 1)) || 1);
+  page = Math.min(page, Math.max(1, Math.ceil(total / perPage)));
   const rows = await queryAll(
     'SELECT v.id, v.router_id, v.package_id, v.batch_id, v.username, v.password, v.mode, v.profile, v.nama_paket, v.harga, v.durasi, v.status, v.created_at, r.lokasi_site AS router_name, r.ip_address AS router_ip FROM hotspot_vouchers v LEFT JOIN routers r ON r.id=v.router_id' +
-      whereSql + ' ORDER BY v.id DESC LIMIT 500',
-    params
+      whereSql + ' ORDER BY v.id DESC LIMIT ? OFFSET ?',
+    [...params, perPage, (page - 1) * perPage]
   );
   const routers = await queryAll('SELECT id, lokasi_site, ip_address, status FROM routers ORDER BY lokasi_site ASC, id DESC');
   const packages = await queryAll(
@@ -40,7 +45,10 @@ export async function GET(req: NextRequest) {
     rows,
     routers,
     packages,
-    counts: { total: Number(counts?.total || 0), aktif: Number(counts?.aktif || 0) },
+    counts: { total, aktif: Number(counts?.aktif || 0) },
+    total,
+    page,
+    perPage,
     canGenerate: hasCapability(me, 'hotspot.generate'),
   });
 }

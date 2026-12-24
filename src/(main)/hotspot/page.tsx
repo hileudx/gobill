@@ -74,9 +74,10 @@ export default function Page() {
   const [busyId, setBusyId] = React.useState(0);
   const [result, setResult] = React.useState<any>(null);
   const [printList, setPrintList] = React.useState<any[]>([]);
+  const [page, setPage] = React.useState(1);
 
   const setF = (k: string, v: string) => setForm((s: any) => ({ ...s, [k]: k === 'prefix' ? v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) : v }));
-  const setFilter = (k: string, v: string) => setFilters((s: any) => ({ ...s, [k]: v }));
+  const setFilter = (k: string, v: string) => { setFilters((s: any) => ({ ...s, [k]: v })); setPage(1); };
 
   const load = React.useCallback(async () => {
     try {
@@ -84,19 +85,21 @@ export default function Page() {
       if (filters.q.trim()) qs.set('q', filters.q.trim());
       if (filters.status) qs.set('status', filters.status);
       if (filters.router_id) qs.set('router_id', filters.router_id);
+      qs.set('page', String(page));
       const r = await apiFetch('/api/hotspot/data' + (qs.toString() ? '?' + qs.toString() : ''), { credentials: 'same-origin' });
       const j = await r.json().catch(() => ({}));
       if (r.status === 403) { window.location.replace('/dashboard'); return; }
       if (!j.success) { setErr(j.message || 'Gagal memuat data.'); return; }
       setErr('');
       setD(j);
+      if (j.page && j.page !== page) setPage(j.page);
       setForm((s: any) => ({
         ...s,
         router_id: s.router_id || String(j.routers?.[0]?.id || ''),
         package_id: s.package_id || String(j.packages?.[0]?.id || ''),
       }));
     } catch { setErr('Tidak dapat menghubungi server.'); }
-  }, [filters]);
+  }, [filters, page]);
 
   React.useEffect(() => {
     const t = setTimeout(load, filters.q ? 350 : 0);
@@ -268,7 +271,7 @@ export default function Page() {
       <Card className="print:hidden">
         <CardHeader>
           <CardTitle>Daftar Voucher</CardTitle>
-          <CardDescription>{d ? `${d.counts?.total ?? rows.length} voucher • ${d.counts?.aktif ?? 0} aktif • menampilkan ${rows.length}` : 'Memuat…'}</CardDescription>
+          <CardDescription>{d ? `${d.counts?.total ?? rows.length} voucher • ${d.counts?.aktif ?? 0} aktif • halaman ${d.page || page} dari ${Math.max(1, Math.ceil((d.total || 0) / (d.perPage || 25)))}` : 'Memuat…'}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-3">
@@ -324,6 +327,16 @@ export default function Page() {
               </Table>
             </div>
           )}
+          {d && (d.total || 0) > (d.perPage || 25) ? (
+            <nav className="flex flex-wrap items-center justify-between gap-2 pt-2" aria-label="Navigasi halaman voucher">
+              <p className="text-sm text-muted-foreground">Menampilkan {(d.page - 1) * d.perPage + 1}–{Math.min(d.total, d.page * d.perPage)} dari {d.total} voucher</p>
+              <div className="flex items-center gap-2">
+                <Button type="button" size="sm" variant="outline" disabled={d.page <= 1} onClick={() => setPage(d.page - 1)}>« Sebelumnya</Button>
+                <span className="text-sm font-medium" aria-current="page">Hal. {d.page} / {Math.ceil(d.total / d.perPage)}</span>
+                <Button type="button" size="sm" variant="outline" disabled={d.page >= Math.ceil(d.total / d.perPage)} onClick={() => setPage(d.page + 1)}>Berikutnya »</Button>
+              </div>
+            </nav>
+          ) : null}
         </CardContent>
       </Card>
 

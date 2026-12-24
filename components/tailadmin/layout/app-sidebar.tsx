@@ -26,40 +26,51 @@ function buildGroups(user: any) {
   const groups: any[] = [];
   const perms = new Set(user.permissions || (user.role === 'super_admin' ? ALL_PERMS : []));
   const can = (k: string) => user.role === 'super_admin' || perms.has(k);
-  groups.push({ label: 'Menu', items: [
+  // Menu aktif mengikuti URL persis (termasuk query kategori yang sama
+  // dengan tab di halaman Tagihan/Pelanggan), bukan substring pencarian.
+  const param = (search: string, key: string) => new URLSearchParams(search).get(key) || '';
+
+  // Grup operasional harian di atas: pekerjaan kasir/teknisi tiap hari.
+  const harian: any[] = [
     { href: '/dashboard', label: 'Dashboard', icon: Gauge, active: (p: string) => p === '/dashboard' },
-  ]});
-  const pelanggan: any[] = [];
-  if (can('customers.register')) pelanggan.push({ href: '/customers/register', label: 'Register Pelanggan', icon: UserPlus });
-  pelanggan.push({ href: '/customers?status=aktif', label: 'Pelanggan Aktif', icon: UserCheck, active: (p: string, s: string) => p === '/customers' && s.includes('status=aktif') });
-  pelanggan.push({ href: '/customers?status=isolir', label: 'Pelanggan Isolir', icon: UserX, active: (p: string, s: string) => p === '/customers' && s.includes('status=isolir') });
-  if (can('customers.import')) pelanggan.push({ href: '/customers/import', label: 'Impor Pelanggan', icon: Upload });
-  pelanggan.push({ href: '/unmanaged', label: 'PPPoE Belum Terdaftar', icon: EyeOff });
-  if (pelanggan.length) groups.push({ label: 'Pelanggan', items: pelanggan });
-  const keuangan: any[] = [];
-  if (can('invoices.view')) keuangan.push(
-    { href: '/invoices?filter=berjalan', label: 'Tagihan Berjalan', badge: user?.invoiceCounts?.berjalan, icon: Receipt, active: (p: string, s: string) => p === '/invoices' && s.includes('filter=berjalan') },
-    { href: '/invoices?filter=lunas', label: 'Tagihan Lunas', icon: CircleCheck, active: (p: string, s: string) => p === '/invoices' && s.includes('filter=lunas') },
-    { href: '/invoices?filter=nunggak', label: 'Tagihan Nunggak', badge: user?.invoiceCounts?.nunggak, icon: TriangleAlert, active: (p: string, s: string) => p === '/invoices' && s.includes('filter=nunggak') },
+  ];
+  if (can('customers.view')) harian.push(
+    { href: '/customers?status=aktif', label: 'Pelanggan Aktif', icon: UserCheck, active: (p: string, s: string) => p === '/customers' && param(s, 'status') === 'aktif' },
+    { href: '/customers?status=isolir', label: 'Pelanggan Isolir', icon: UserX, active: (p: string, s: string) => p === '/customers' && param(s, 'status') === 'isolir' },
   );
-  if (can('invoices.mass')) keuangan.push(
-    { href: '/invoices/mass', label: 'Buat Tagihan', icon: Banknote },
+  if (can('invoices.view')) harian.push(
+    { href: '/invoices?filter=berjalan', label: 'Tagihan Berjalan', badge: user?.invoiceCounts?.berjalan, icon: Receipt, active: (p: string, s: string) => p === '/invoices' && param(s, 'filter') === 'berjalan' },
+    { href: '/invoices?filter=nunggak', label: 'Tagihan Nunggak', badge: user?.invoiceCounts?.nunggak, icon: TriangleAlert, active: (p: string, s: string) => p === '/invoices' && param(s, 'filter') === 'nunggak' },
+    { href: '/invoices?filter=lunas', label: 'Tagihan Lunas', icon: CircleCheck, active: (p: string, s: string) => p === '/invoices' && param(s, 'filter') === 'lunas' },
   );
-  if (keuangan.length) groups.push({ label: 'Keuangan', items: keuangan });
+  if (can('hotspot.view')) harian.push({ href: '/hotspot', label: 'Voucher Hotspot', icon: Ticket });
+  if (can('wa.send')) harian.push({ href: '/wa?tab=reminder', label: 'Reminder WA', icon: BellRing, active: (p: string, s: string) => p === '/wa' && param(s, 'tab') === 'reminder' });
+  groups.push({ label: 'Operasional Harian', items: harian });
+
+  // Pekerjaan berkala (bukan harian) turun ke grup bawah.
+  const berkala: any[] = [];
+  if (can('customers.register')) berkala.push({ href: '/customers/register', label: 'Register Pelanggan', icon: UserPlus });
+  if (can('customers.import')) berkala.push({ href: '/customers/import', label: 'Impor Pelanggan', icon: Upload });
+  if (can('unmanaged.view')) berkala.push({ href: '/unmanaged', label: 'PPPoE Belum Terdaftar', icon: EyeOff });
+  if (can('invoices.mass')) berkala.push({ href: '/invoices/mass', label: 'Buat Tagihan', icon: Banknote });
+  if (berkala.length) groups.push({ label: 'Pelanggan & Tagihan Berkala', items: berkala });
+
   const pengaturan: any[] = [];
   if (can('routers.view')) pengaturan.push({ href: '/routers', label: 'Router MikroTik', icon: Network });
   if (can('packages.view')) pengaturan.push({ href: '/packages', label: 'Paket Internet', icon: Package });
-  if (can('hotspot.view')) pengaturan.push({ href: '/hotspot', label: 'Voucher Hotspot', icon: Ticket });
   if (can('users.view')) pengaturan.push({ href: '/users', label: 'Pengguna', icon: Users });
   if (can('topologi.view')) pengaturan.push({ href: '/topologi', label: 'Topologi ODP', icon: MapPin });
   if (can('olt.view')) pengaturan.push({ href: '/olt', label: 'OLT', icon: Cable });
   if (pengaturan.length) groups.push({ label: 'Pengaturan', items: pengaturan });
+
   const waSys: any[] = [];
-  if (can('wa.send')) waSys.push({ href: '/reminder', label: 'Reminder WA', icon: BellRing });
-  if (can('wa.settings')) waSys.push({ href: '/wa/settings', label: 'Pengaturan WA', icon: Settings });
-  if (can('wa.connect')) waSys.push({ href: '/wa/connect', label: 'Sambungkan WhatsApp', icon: QrCode });
-  if (can('wa.templates')) waSys.push({ href: '/wa/templates', label: 'Template Pesan WA', icon: FileText });
-  if (can('wa.logs')) waSys.push({ href: '/wa/logs', label: 'Log Pengiriman WA', icon: ScrollText });
+  // Halaman WA satu shell bertab (/wa?tab=...); menu tetap per bagian,
+  // aktif mengikuti parameter tab.
+  const waTab = (tab: string) => (p: string, s: string) => p === '/wa' && param(s, 'tab') === tab;
+  if (can('wa.settings')) waSys.push({ href: '/wa?tab=pengaturan', label: 'Pengaturan WA', icon: Settings, active: waTab('pengaturan') });
+  if (can('wa.connect')) waSys.push({ href: '/wa?tab=sambungkan', label: 'Sambungkan WhatsApp', icon: QrCode, active: waTab('sambungkan') });
+  if (can('wa.templates')) waSys.push({ href: '/wa?tab=template', label: 'Template Pesan WA', icon: FileText, active: waTab('template') });
+  if (can('wa.logs')) waSys.push({ href: '/wa?tab=log', label: 'Log Pengiriman WA', icon: ScrollText, active: waTab('log') });
   if (can('cron.view')) waSys.push({ href: '/cron', label: 'Cron / Scheduler', icon: Clock });
   if (waSys.length) groups.push({ label: 'WhatsApp & Sistem', items: waSys });
   return groups;
@@ -117,6 +128,7 @@ export default function AppSidebar({ user, appName, appLogo }: any) {
                       <UiSidebarMenuItem key={it.href + it.label}>
                         <Link
                           to={it.href}
+                          aria-current={active ? "page" : undefined}
                           title={!showContent ? it.label : undefined}
                           aria-label={!showContent ? it.label : undefined}
                           className={cn(

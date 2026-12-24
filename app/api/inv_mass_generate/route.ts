@@ -47,7 +47,9 @@ export async function POST(req: NextRequest) {
     created++;
     if (!wantWA) continue;
     const phone = phoneNormalize(String(c.whatsapp || ''));
-    if (!waEnabled || !phone) { waSkip++; continue; }
+    // Gateway WA nonaktif TIDAK membatalkan antrean: pesan tetap masuk
+    // wa_queue dan terkirim setelah WA diaktifkan (konsisten dengan reminder).
+    if (!phone) { waSkip++; continue; }
     const dup = await queryOne("SELECT id FROM wa_queue WHERE status='pending' AND customer_id=? AND pesan LIKE ? LIMIT 1", [c.id,`%${invoiceNo}%`]);
     if (dup) { waSkip++; continue; }
     const tpl = await getSetting('wa_tpl_tagihan', 'Halo {{nama}}, tagihan periode {{periode}} sebesar Rp {{nominal}} ({{nomor}}) jatuh tempo {{jatuh_tempo}}.');
@@ -58,8 +60,8 @@ export async function POST(req: NextRequest) {
     } catch { waFailed++; }
   }
   let waInfo = '';
-  if (waEnabled) waInfo = wantWA ? `, WA diantrekan: ${waQueued} (lewati ${waSkip})${waFailed ? `, gagal diantrekan: ${waFailed}` : ''}` : ', WA tidak diantrekan';
-  else if (wantWA) waInfo = ' (WA nonaktif)';
+  if (wantWA) waInfo = `, WA diantrekan: ${waQueued} (lewati ${waSkip})${waFailed ? `, gagal diantrekan: ${waFailed}` : ''}` + (waEnabled ? '' : ' — gateway WA nonaktif, pesan terkirim setelah WA diaktifkan');
+  else waInfo = ', WA tidak diantrekan';
   const label = customerId > 0 ? `Tagihan pelanggan periode ${periode}: ${created} tagihan dibuat${waInfo}.` : `Tagihan massal periode ${periode}: ${created} tagihan dibuat${waInfo}.`;
   return ok(label, { created, wa_queued:waQueued, wa_skip:waSkip, wa_failed:waFailed });
 }

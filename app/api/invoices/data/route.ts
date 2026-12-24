@@ -1,11 +1,8 @@
 import { NextRequest } from 'next/server';
 import { queryAll, queryOne } from '@/lib/server/db';
 import { json, requireCap } from '@/lib/server/auth';
-import { escapeLike } from '@/lib/server/helpers';
+import { invoiceFilter } from '@/lib/server/invoice-filter';
 
-function todayJakarta() {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
-}
 function addDays(dateStr: string, days: number) {
   const d = new Date(dateStr + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + days);
@@ -16,25 +13,7 @@ export async function GET(req: NextRequest) {
   const u = await requireCap(req, 'invoices.view');
   if (u instanceof Response) return u;
   const sp = new URL(req.url).searchParams;
-  const filter = sp.get('filter') || '';
-  const q = (sp.get('q') || '').trim();
-  const periode = sp.get('periode') || '';
-  const today = todayJakarta();
-
-  // Perbandingan rentang string tanggal: berlaku untuk kolom TEXT
-  // (SQLite/Turso) maupun date/timestamp (Postgres), tanpa date()/substr().
-  const where: string[] = [];
-  const params: any[] = [];
-  if (filter === 'berjalan') { where.push("i.status NOT IN ('paid','lunas') AND i.batas_bayar >= ?"); params.push(today); }
-  else if (filter === 'nunggak') { where.push("i.status NOT IN ('paid','lunas') AND i.batas_bayar < ?"); params.push(today); }
-  else if (filter === 'lunas') { where.push("i.status IN ('paid','lunas')"); }
-  if (/^\d{4}-\d{2}$/.test(periode)) { where.push('i.periode_bulan = ?'); params.push(periode); }
-  if (q) {
-    const like = '%' + escapeLike(q) + '%';
-    where.push("(c.nama_pelanggan ILIKE ? ESCAPE '\\' OR i.nomor_tagihan ILIKE ? ESCAPE '\\' OR c.whatsapp ILIKE ? ESCAPE '\\')");
-    params.push(like, like, like);
-  }
-  const whereSql = where.length ? ' WHERE ' + where.join(' AND ') : '';
+  const { filter, today, whereSql, params, orderSql } = invoiceFilter(sp);
   const fromSql = ' FROM invoices i JOIN customers c ON c.id=i.customer_id';
 
   const perPage = 25;
@@ -43,9 +22,6 @@ export async function GET(req: NextRequest) {
   const total = Number(count?.c || 0);
   page = Math.min(page, Math.max(1, Math.ceil(total / perPage)));
 
-  const orderSql = filter === 'berjalan' || filter === 'nunggak'
-    ? ' ORDER BY i.batas_bayar ASC, i.id ASC'
-    : ' ORDER BY i.batas_bayar DESC, i.id DESC';
   const rows = await queryAll(
     'SELECT i.id, i.customer_id, i.nomor_tagihan, i.periode_bulan, i.total_tagihan, i.batas_bayar, i.tanggal_lunas, i.status, c.nama_pelanggan AS cname, c.whatsapp, py.tanggal_bayar, py.metode, adm.name AS admin_name' +
       fromSql +

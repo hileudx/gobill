@@ -17,5 +17,7 @@ export async function GET(req: NextRequest) {
   const ph=statuses.map(()=>'?').join(',');
   const belum=await queryAll(`SELECT c.id,c.nama_pelanggan,c.whatsapp,c.status as cstatus,p.nama_paket,p.harga FROM customers c JOIN packages p ON p.id=c.package_id WHERE c.status IN (${ph}) AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id=c.id AND i.periode_bulan=?) ORDER BY c.nama_pelanggan`,[...statuses,period]);
   const total=belum.reduce((sum,row)=>sum+Number(row.harga||0),0);
-  return json({success:true,periode:period,batas:due,scope,opts:[...opts].sort().reverse(),tglDefault:dueDay,waOn:(await getSetting('wa_enabled','0'))==='1',count:belum.length,belum,belumTotal:total});
+  // Penerima WA = nomor valid (normalisasi sama dengan jalur antrean).
+  const waCount=belum.filter(row=>{ let d=String(row.whatsapp||'').replace(/\D/g,''); if(d.startsWith('0')) d='62'+d.slice(1); return d.length>=9&&d.length<=16; }).length;
+  return json({success:true,periode:period,batas:due,scope,opts:[...opts].sort().reverse(),tglDefault:dueDay,waOn:(await getSetting('wa_enabled','0'))==='1',count:belum.length,belum,belumTotal:total,waCount});
 }
