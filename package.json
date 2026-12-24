@@ -2,12 +2,17 @@
   "name": "gobill",
   "version": "3.0.0",
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build && node scripts/prepare-standalone.mjs",
     "start": "node scripts/start-standalone.mjs",
     "lint": "tsc --noEmit",
-    "check:endpoints": "node scripts/check-ui-endpoints.mjs"
+    "typecheck": "tsc --noEmit",
+    "check:endpoints": "node scripts/check-ui-endpoints.mjs",
+    "test": "node scripts/test-pay-invoice-race.mjs && node scripts/test-routeros-trap.mjs && node scripts/test-wa-render-dedupe.mjs && node scripts/test-auth-security.mjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",
