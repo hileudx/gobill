@@ -36,6 +36,35 @@ npm run build
 PORT=3000 npm run start
 ```
 
+### Dengan PM2
+
+```bash
+npm install -g pm2
+npm ci
+npm test
+npm run build
+pm2 start ecosystem.config.cjs
+pm2 save
+pm2 startup   # jalankan perintah sudo yang ditampilkan, agar hidup setelah reboot
+pm2 status
+pm2 logs gobill
+```
+
+Konfigurasi ada di `ecosystem.config.cjs` (port 3000, restart otomatis,
+restart bila memori melewati 1G). Secret tidak ditulis di file itu —
+`.env` dibaca otomatis oleh script start. **Wajib 1 instance mode fork,
+jangan cluster** (lihat "Batasan deployment" di bawah).
+
+Update berikutnya:
+
+```bash
+git pull
+npm ci
+npm test
+npm run build
+pm2 restart gobill --update-env
+```
+
 ## Environment
 
 ```bash
