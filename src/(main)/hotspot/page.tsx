@@ -122,7 +122,8 @@ export default function Page() {
     try {
       const r = await apiFetch('/api/hotspot/generate', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ router_id: form.router_id, package_id: form.package_id, jumlah: form.jumlah, mode: form.mode, panjang: form.panjang, prefix: form.prefix }),
+        // UUID per klik: double-click/retry jaringan tidak membuat batch kedua.
+        body: JSON.stringify({ router_id: form.router_id, package_id: form.package_id, jumlah: form.jumlah, mode: form.mode, panjang: form.panjang, prefix: form.prefix, idempotency_key: crypto.randomUUID() }),
       });
       const j = await r.json().catch(() => ({}));
       if (j.gagal && j.gagal.length && !(j.vouchers && j.vouchers.length)) setResult({ vouchers: [], gagal: j.gagal, batch_id: j.batch_id, message: j.message });
@@ -302,7 +303,7 @@ export default function Page() {
                       </TableCell>
                       <TableCell>{r.router_name || '-'}<div className="font-mono text-xs text-muted-foreground">{r.router_ip || ''}</div></TableCell>
                       <TableCell className="whitespace-nowrap text-xs">{formatTanggalWaktu(r.created_at)}</TableCell>
-                      <TableCell>{r.status === 'aktif' ? <Badge>Aktif</Badge> : <Badge variant="secondary">Nonaktif</Badge>}</TableCell>
+                      <TableCell><div className="flex flex-wrap gap-1">{r.status === 'aktif' ? <Badge>Aktif</Badge> : <Badge variant="secondary">Nonaktif</Badge>}{r.sync_status && r.sync_status !== 'synced' ? <Badge variant="destructive">{r.sync_status === 'pending_delete' ? 'Menunggu hapus' : r.sync_status === 'pending' ? 'Sinkron pending' : 'Sinkron gagal'}</Badge> : null}</div></TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-1">
                           <Button size="icon-sm" variant="outline" title="Cetak ulang" aria-label={`Cetak ulang voucher ${r.username}`} onClick={() => printNow([r])}><Printer className="h-4 w-4" /></Button>

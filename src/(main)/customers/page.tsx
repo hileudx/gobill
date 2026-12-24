@@ -51,7 +51,7 @@ function Inner(){
         <TableCell className="max-w-[220px] whitespace-normal break-words"><CustomerNameLink id={r.id} name={r.nama_pelanggan}/><div className="text-xs text-muted-foreground">{r.alamat||'-'}</div></TableCell>
         <TableCell><div className="font-mono text-xs">{r.pppoe_username||'-'}</div><div className="text-xs">{r.package_name||'-'}{r.package_price?` • ${rupiah(r.package_price)}`:''}</div></TableCell>
         <TableCell>{r.router_name||'-'}</TableCell><TableCell>{r.whatsapp||'-'}</TableCell>
-        <TableCell>{r.status==='isolir'?<Badge variant="destructive">Isolir</Badge>:<Badge>Aktif</Badge>}</TableCell>
+        <TableCell><div className="flex flex-wrap gap-1">{r.status==='isolir'?<Badge variant="destructive">Isolir</Badge>:<Badge>Aktif</Badge>}{Number(r.sync_pending||0)>0?<Badge variant="outline" title="Sinkronisasi MikroTik pending/gagal — lihat menu Cron">Sinkron pending</Badge>:null}</div></TableCell>
         <TableCell>{r.status_koneksi==='online'?<Badge variant="secondary">Online</Badge>:<Badge variant="outline">Offline</Badge>}{r.ip?<div className="text-xs text-muted-foreground">{r.ip}</div>:null}</TableCell>
         <TableCell className={STICKY_ACTION_CELL}><CustomerActions row={r}/></TableCell></TableRow>))}</TableBody></Table></div>
       {/* Mobile (<md): kartu per baris, tanpa geser horizontal */}
@@ -59,7 +59,7 @@ function Inner(){
         <div key={r.id} className="rounded-xl border p-3">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0"><CustomerNameLink id={r.id} name={r.nama_pelanggan} className="break-words"/><div className="text-xs text-muted-foreground">{r.alamat||'-'}</div></div>
-            <div className="flex shrink-0 flex-col items-end gap-1">{r.status==='isolir'?<Badge variant="destructive">Isolir</Badge>:<Badge>Aktif</Badge>}{r.status_koneksi==='online'?<Badge variant="secondary">Online</Badge>:<Badge variant="outline">Offline</Badge>}</div>
+            <div className="flex shrink-0 flex-col items-end gap-1">{r.status==='isolir'?<Badge variant="destructive">Isolir</Badge>:<Badge>Aktif</Badge>}{Number(r.sync_pending||0)>0?<Badge variant="outline">Sinkron pending</Badge>:null}{r.status_koneksi==='online'?<Badge variant="secondary">Online</Badge>:<Badge variant="outline">Offline</Badge>}</div>
           </div>
           <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
             <div><dt className="text-muted-foreground">Paket</dt><dd className="font-medium">{r.package_name||'-'}{r.package_price?` • ${rupiah(r.package_price)}`:''}</dd></div>

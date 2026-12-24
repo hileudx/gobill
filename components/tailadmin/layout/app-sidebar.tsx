@@ -17,7 +17,7 @@ import { cn } from "cn";
 import {
   Gauge, UserPlus, UserCheck, UserX, Upload, EyeOff, Cable, Receipt, CircleCheck,
   TriangleAlert, Banknote, Network, Package, Ticket, Users, MapPin, Settings,
-  QrCode, FileText, ScrollText, Clock, MoreHorizontal, BellRing,
+  QrCode, FileText, ScrollText, Clock, MoreHorizontal,
 } from "lucide-react";
 
 const ALL_PERMS = ['dashboard','customers.view','customers.register','customers.edit','customers.delete','customers.import','invoices.view','invoices.pay','invoices.mass','routers.view','routers.manage','packages.view','packages.manage','hotspot.view','hotspot.generate','users.view','users.manage','remote.customer','pppoe.view','topologi.view','topologi.manage','unmanaged.view','wa.send','wa.settings','wa.connect','wa.templates','wa.logs','wa.resend','wa.queue','cron.view','cron.run','mikrotik.test','olt.view','olt.manage'];
@@ -44,7 +44,6 @@ function buildGroups(user: any) {
     { href: '/invoices?filter=lunas', label: 'Tagihan Lunas', icon: CircleCheck, active: (p: string, s: string) => p === '/invoices' && param(s, 'filter') === 'lunas' },
   );
   if (can('hotspot.view')) harian.push({ href: '/hotspot', label: 'Voucher Hotspot', icon: Ticket });
-  if (can('wa.send')) harian.push({ href: '/wa?tab=reminder', label: 'Reminder WA', icon: BellRing, active: (p: string, s: string) => p === '/wa' && param(s, 'tab') === 'reminder' });
   groups.push({ label: 'Operasional Harian', items: harian });
 
   // Pekerjaan berkala (bukan harian) turun ke grup bawah.

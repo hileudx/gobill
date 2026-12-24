@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
   const u = await requireCap(req, 'wa.templates');
   if (u instanceof Response) return u;
   const cfg: Record<string, string> = {};
-  for (const key of ['wa_tpl_tagihan', 'wa_tpl_kwitansi', 'wa_tpl_aktivasi', 'wa_tpl_reminder']) {
+  for (const key of ['wa_tpl_tagihan', 'wa_tpl_kwitansi', 'wa_tpl_aktivasi']) {
     // Samakan dengan fallback saat kirim: setting kosong = template bawaan.
     cfg[key] = (await getSetting(key, '')) || waDefaultTemplate(key);
   }

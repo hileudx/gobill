@@ -6,7 +6,7 @@ import { escapeLike } from '@/lib/server/helpers';
 // Log WA dengan cari nama/nomor, filter status & tipe, pagination
 // server-side (25/halaman). Capability sama dengan halaman: wa.logs.
 const STATUSES = ['terkirim', 'gagal'];
-const TYPES = ['aktivasi', 'tagihan', 'kwitansi', 'reminder', 'tes', 'manual'];
+const TYPES = ['aktivasi', 'tagihan', 'kwitansi', 'tes', 'manual'];
 
 export async function GET(req: NextRequest) {
   const u = await requireCap(req, 'wa.logs');

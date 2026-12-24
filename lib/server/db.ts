@@ -352,21 +352,38 @@ export const defaultSettings: Record<string, string> = {
   wa_kwitansi_image: '1',
 };
 
+// Seed super_admin pertama hanya dari env pemilik. Tidak ada password default:
+// ADMIN_PASSWORD wajib >= 12 karakter bila dipakai seed. ADMIN_USERNAME
+// opsional (default "admin"). Hanya berjalan saat tabel users kosong.
+async function seedAdminIfEmpty() {
+  const c = await queryOne('SELECT COUNT(*) as c FROM users', [], true);
+  if (!c || Number(c.c) !== 0) return;
+  const pw = process.env.ADMIN_PASSWORD || '';
+  if (!pw) {
+    if (process.env.GOBILL_SEED_ADMIN123) {
+      console.error('[init] GOBILL_SEED_ADMIN123 sudah tidak didukung (password default dihapus demi keamanan). Isi ADMIN_PASSWORD (minimal 12 karakter) lalu restart untuk membuat super_admin pertama.');
+    } else {
+      console.log('[init] Tabel users kosong dan ADMIN_PASSWORD tidak diset — user awal tidak dibuat.');
+    }
+    return;
+  }
+  if (pw.length < 12) {
+    throw new Error('ADMIN_PASSWORD terlalu pendek untuk seed super_admin: minimal 12 karakter. Perbaiki env lalu restart aplikasi.');
+  }
+  const username = (process.env.ADMIN_USERNAME || 'admin').trim();
+  if (username.length < 3) {
+    throw new Error('ADMIN_USERNAME terlalu pendek untuk seed super_admin: minimal 3 karakter. Perbaiki env lalu restart aplikasi.');
+  }
+  const hash = await bcrypt.hash(pw, 10);
+  await queryExec('INSERT INTO users (username,password,name,role) VALUES (?,?,?,?)', [username, hash, 'Super Admin', 'super_admin'], true);
+  console.log(`[init] Super admin awal dibuat: ${username} (password dari env ADMIN_PASSWORD). Hapus ADMIN_PASSWORD dari env setelah login pertama.`);
+}
+
 async function initDb() {
   await openDB();
   if (usePG) {
     // Mode Postgres: skema diasumsikan sudah ada; cukup seed admin & default settings bila kosong.
-    const c = await queryOne('SELECT COUNT(*) as c FROM users', [], true);
-    if (c && Number(c.c) === 0) {
-      const pw = process.env.ADMIN_PASSWORD;
-      if (pw) {
-        const hash = await bcrypt.hash(pw, 10);
-        await queryExec('INSERT INTO users (username,password,name,role) VALUES (?,?,?,?)', ['admin', hash, 'Super Admin', 'super_admin'], true);
-        console.log('[init] Default user created: admin (password dari env ADMIN_PASSWORD)');
-      } else {
-        console.log('[init] Tabel users kosong dan ADMIN_PASSWORD tidak diset — user awal tidak dibuat.');
-      }
-    }
+    await seedAdminIfEmpty();
     await queryExec("ALTER TABLE customers ADD COLUMN IF NOT EXISTS foto_rumah TEXT", [], true).catch(() => {});
     await queryExec("ALTER TABLE payments ADD COLUMN IF NOT EXISTS metode TEXT DEFAULT ''", [], true).catch(() => {});
     await queryExec("ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version BIGINT NOT NULL DEFAULT 0", [], true).catch(() => {});
@@ -379,6 +396,29 @@ async function initDb() {
       durasi TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'aktif', created_by INTEGER, created_at TEXT DEFAULT ''
     )`, [], true).catch(() => {});
     await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_hotspot_router_username ON hotspot_vouchers(router_id, username)', [], true).catch(() => {});
+    // Outbox sinkronisasi DB<->MikroTik, lease cron/WA, idempotency batch
+    // hotspot, dan kolom antrean WA (invoice_id + dedup_key). Semua
+    // idempoten; kegagalan index unik dedup_key diperingatkan, bukan crash.
+    await queryExec(`CREATE TABLE IF NOT EXISTS sync_jobs (
+      id SERIAL PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}',
+      dedup_key TEXT, customer_id INTEGER, router_id INTEGER,
+      status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT NOT NULL DEFAULT '', next_attempt_at TEXT,
+      created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT ''
+    )`, [], true).catch(() => {});
+    await queryExec(`CREATE TABLE IF NOT EXISTS cron_leases (
+      name TEXT PRIMARY KEY, token TEXT NOT NULL DEFAULT '', expires_at TEXT, acquired_at TEXT
+    )`, [], true).catch(() => {});
+    await queryExec(`CREATE TABLE IF NOT EXISTS hotspot_batches (
+      idempotency_key TEXT PRIMARY KEY, batch_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT ''
+    )`, [], true).catch(() => {});
+    await queryExec('CREATE INDEX IF NOT EXISTS idx_sync_jobs_due ON sync_jobs(status, next_attempt_at)', [], true).catch(() => {});
+    await queryExec("ALTER TABLE hotspot_vouchers ADD COLUMN IF NOT EXISTS sync_status TEXT NOT NULL DEFAULT 'synced'", [], true).catch(() => {});
+    await queryExec('ALTER TABLE wa_queue ADD COLUMN IF NOT EXISTS invoice_id INTEGER', [], true).catch(() => {});
+    await queryExec('ALTER TABLE wa_queue ADD COLUMN IF NOT EXISTS dedup_key TEXT', [], true).catch(() => {});
+    await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_wa_queue_dedup ON wa_queue(dedup_key)', [], true).catch((e: any) => {
+      console.warn(`[init] PERINGATAN: index unik uq_wa_queue_dedup gagal dibuat (${e?.message || e}). Kemungkinan ada wa_queue.dedup_key duplikat lama, sehingga dedupe antrean WA TIDAK dijamin index. Periksa: SELECT dedup_key, COUNT(*) AS c FROM wa_queue WHERE dedup_key IS NOT NULL GROUP BY dedup_key HAVING COUNT(*) > 1; — backup dulu, bersihkan duplikat, lalu restart aplikasi.`);
+    });
     await queryExec('CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_customer_periode ON invoices(customer_id, periode_bulan)', [], true).catch(() => {});
     // Satu baris payments per tagihan (pelunasan penuh; tidak ada pembayaran
     // parsial di aplikasi ini). Ini pagar terakhir anti pembayaran ganda di
@@ -434,7 +474,8 @@ async function initDb() {
       respon TEXT, created_at TEXT DEFAULT (datetime('now','localtime'))
     )`,
     `CREATE TABLE IF NOT EXISTS wa_queue (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, tipe TEXT, target TEXT, pesan TEXT,
+      id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER, invoice_id INTEGER, tipe TEXT, target TEXT, pesan TEXT,
+      dedup_key TEXT,
       status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, respon TEXT,
       scheduled_at TEXT DEFAULT (datetime('now','localtime')), sent_at TEXT, created_at TEXT DEFAULT (datetime('now','localtime'))
     )`,
@@ -452,6 +493,7 @@ async function initDb() {
       username TEXT NOT NULL, password TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT 'voucher',
       profile TEXT NOT NULL DEFAULT 'default', nama_paket TEXT DEFAULT '', harga REAL NOT NULL DEFAULT 0,
       durasi TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'aktif' CHECK(status IN ('aktif','nonaktif')),
+      sync_status TEXT NOT NULL DEFAULT 'synced',
       created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, created_at TEXT DEFAULT (datetime('now','localtime'))
     )`,
     `CREATE UNIQUE INDEX IF NOT EXISTS uq_hotspot_router_username ON hotspot_vouchers(router_id, username)`,
@@ -460,6 +502,23 @@ async function initDb() {
     `CREATE INDEX IF NOT EXISTS idx_invoices_periode ON invoices(periode_bulan)`,
     `CREATE INDEX IF NOT EXISTS idx_wa_queue_status ON wa_queue(status, scheduled_at)`,
     `CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_customer_periode ON invoices(customer_id, periode_bulan)`,
+    // Outbox sinkronisasi DB<->MikroTik (retry oleh cron sync_jobs).
+    `CREATE TABLE IF NOT EXISTS sync_jobs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}',
+      dedup_key TEXT, customer_id INTEGER, router_id INTEGER,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','done','failed')),
+      attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '',
+      next_attempt_at TEXT, created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT ''
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_sync_jobs_due ON sync_jobs(status, next_attempt_at)`,
+    // Lease berbasis DB untuk cron & proses antrean WA (aman multi-instance
+    // untuk job-job itu; lihat README soal batasan single-instance).
+    `CREATE TABLE IF NOT EXISTS cron_leases (
+      name TEXT PRIMARY KEY, token TEXT NOT NULL DEFAULT '', expires_at TEXT, acquired_at TEXT
+    )`,
+    `CREATE TABLE IF NOT EXISTS hotspot_batches (
+      idempotency_key TEXT PRIMARY KEY, batch_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT ''
+    )`,
   ];
   for (const s of stmts) await sqlite!.execute(s);
   await sqlite!.execute("ALTER TABLE users ADD COLUMN permissions TEXT NOT NULL DEFAULT ''").catch(() => {});
@@ -468,6 +527,12 @@ async function initDb() {
   await sqlite!.execute("ALTER TABLE payments ADD COLUMN metode TEXT DEFAULT ''").catch(() => {});
   await sqlite!.execute("ALTER TABLE packages ADD COLUMN tipe TEXT NOT NULL DEFAULT 'pppoe'").catch(() => {});
   await sqlite!.execute("ALTER TABLE packages ADD COLUMN durasi TEXT NOT NULL DEFAULT ''").catch(() => {});
+  await sqlite!.execute("ALTER TABLE hotspot_vouchers ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'synced'").catch(() => {});
+  await sqlite!.execute('ALTER TABLE wa_queue ADD COLUMN invoice_id INTEGER').catch(() => {});
+  await sqlite!.execute('ALTER TABLE wa_queue ADD COLUMN dedup_key TEXT').catch(() => {});
+  await sqlite!.execute('CREATE UNIQUE INDEX IF NOT EXISTS uq_wa_queue_dedup ON wa_queue(dedup_key)').catch((e: any) => {
+    console.warn(`[init] PERINGATAN: index unik uq_wa_queue_dedup gagal dibuat (${e?.message || e}). Kemungkinan ada wa_queue.dedup_key duplikat lama, sehingga dedupe antrean WA TIDAK dijamin index. Periksa: SELECT dedup_key, COUNT(*) AS c FROM wa_queue WHERE dedup_key IS NOT NULL GROUP BY dedup_key HAVING COUNT(*) > 1; — backup dulu, bersihkan duplikat, lalu restart aplikasi.`);
+  });
   // Satu baris payments per tagihan (pelunasan penuh; tidak ada pembayaran
   // parsial di aplikasi ini). Pagar terakhir anti pembayaran ganda di samping
   // transaksi kondisional di pay_invoice. Di luar loop stmts di atas dan
@@ -478,20 +543,7 @@ async function initDb() {
     console.warn(`[init] PERINGATAN: index unik uq_payments_invoice gagal dibuat (${e?.message || e}). Kemungkinan ada payments duplikat lama untuk invoice_id yang sama, sehingga perlindungan anti pembayaran ganda dari index TIDAK aktif (transaksi kondisional pay_invoice tetap berjalan). Periksa: SELECT invoice_id, COUNT(*) AS c FROM payments GROUP BY invoice_id HAVING COUNT(*) > 1; — backup dulu, hapus baris duplikat yang salah (sisakan satu yang benar per tagihan), lalu restart aplikasi agar index dibuat.`);
   });
 
-  const c = await queryOne('SELECT COUNT(*) as c FROM users', [], true);
-  if (c && Number(c.c) === 0) {
-    const pw = process.env.ADMIN_PASSWORD;
-    if (pw) {
-      const hash = await bcrypt.hash(pw, 10);
-      await queryExec('INSERT INTO users (username,password,name,role) VALUES (?,?,?,?)', ['admin', hash, 'Super Admin', 'super_admin'], true);
-      console.log('[init] Default user created: admin (password dari env ADMIN_PASSWORD)');
-    } else if (process.env.GOBILL_SEED_ADMIN123 === '1') {
-      const hash = await bcrypt.hash('admin123', 10);
-      await queryExec('INSERT INTO users (username,password,name,role) VALUES (?,?,?,?)', ['admin', hash, 'Super Admin', 'super_admin'], true);
-    } else {
-      console.log('[init] Tabel users kosong dan ADMIN_PASSWORD tidak diset — user awal tidak dibuat.');
-    }
-  }
+  await seedAdminIfEmpty();
   for (const [k, v] of Object.entries(defaultSettings)) {
     await queryExec('INSERT OR IGNORE INTO settings (kunci,nilai) VALUES (?,?)', [k, v], true);
   }

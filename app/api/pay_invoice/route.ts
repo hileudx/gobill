@@ -1,8 +1,8 @@
 import { NextRequest } from 'next/server';
 import { getSetting, isPg, queryOne, txRun } from '@/lib/server/db';
 import { fail, ok, requireCap } from '@/lib/server/auth';
-import { routerOS, rosTrap } from '@/lib/server/routeros';
-import { sendInvoiceWhatsApp } from '@/lib/server/wa';
+import { applyPppoeEnsure, enqueueSyncJob } from '@/lib/server/sync';
+import { cancelInvoiceWaQueue, sendInvoiceWhatsApp } from '@/lib/server/wa';
 
 export async function POST(req: NextRequest) {
   const me = await requireCap(req, 'invoices.pay');
@@ -68,30 +68,29 @@ export async function POST(req: NextRequest) {
     }
   }
   if (result.notFound) return fail('Tagihan tidak ditemukan', 404);
-  if (result.alreadyPaid) return ok('Tagihan sudah lunas');
+  if (result.alreadyPaid) {
+    await cancelInvoiceWaQueue(id);
+    return ok('Tagihan sudah lunas');
+  }
+  // Tagihan lunas: antrean WA tagihan pending untuk tagihan ini dibatalkan.
+  await cancelInvoiceWaQueue(id);
   const invoice = result.invoice;
   const otherUnpaid = result.otherUnpaid;
 
   let microMsg = '';
   if (otherUnpaid === 0 && invoice.router_id && invoice.pppoe_username) {
-    const router = await queryOne('SELECT * FROM routers WHERE id=?', [invoice.router_id]);
-    if (router) {
-      const client = routerOS(router, 5000);
-      if (await client.connect()) {
-        try {
-          const result = await client.comm('/ppp/secret/print', { '?name':String(invoice.pppoe_username) }, ['?name']);
-          const secret = result.find(r => r.name === invoice.pppoe_username);
-          if (secret?.['.id']) {
-            const pkg = await queryOne('SELECT profile_mikrotik FROM packages WHERE id=?', [invoice.package_id]);
-            const args = ['/ppp/secret/set', `=.id=${secret['.id']}`, '=disabled=no'];
-            if (pkg?.profile_mikrotik) args.push(`=profile=${pkg.profile_mikrotik}`);
-            const out = await client.talk(args);
-            const error = rosTrap(out);
-            microMsg = error ? ` (gagal aktifkan PPPoE: ${error})` : ' PPPoE diaktifkan kembali di MikroTik.';
-          } else microMsg = ' (secret PPPoE tidak ditemukan di MikroTik)';
-        } catch (e: any) { microMsg = ` (gagal aktifkan PPPoE: ${e?.message || e})`; }
-        finally { client.disconnect(); }
-      } else microMsg = ` (gagal aktifkan PPPoE di MikroTik ${router.ip_address})`;
+    // Aktivasi PPPoE pasca-bayar: terapkan sekarang; bila MikroTik gagal,
+    // catat ke outbox sync_jobs agar cron me-retry (T5) — bukan hanya pesan
+    // teks tanpa jalur pemulihan.
+    const ensured = await applyPppoeEnsure(Number(invoice.customer_id));
+    if (ensured.ok) {
+      microMsg = ' PPPoE diaktifkan kembali di MikroTik.';
+    } else {
+      await enqueueSyncJob('pppoe_ensure', { customer_id: Number(invoice.customer_id) }, {
+        customerId: Number(invoice.customer_id), routerId: Number(invoice.router_id),
+        dedupKey: `pppoe_ensure:${invoice.customer_id}`,
+      }).catch(e => console.error('[pay_invoice] enqueue sync gagal', e));
+      microMsg = ` (aktivasi PPPoE belum berhasil: ${ensured.message} Dijadwalkan sinkronisasi ulang otomatis; lihat menu Cron.)`;
     }
   }
   // Kwitansi WA: jalur yang sama seperti sebelumnya (sendInvoiceWhatsApp,

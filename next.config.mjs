@@ -10,14 +10,15 @@ const nextConfig = {
   eslint: { ignoreDuringBuilds: true },
   typescript: { ignoreBuildErrors: false },
   // URL lama WhatsApp -> halaman bertab /wa?tab=... (query lain, mis.
-  // filter/pagination log & hari/periode reminder, dipertahankan Next).
+  // filter/pagination log, dipertahankan Next).
   async redirects() {
     return [
       { source: '/wa/settings', destination: '/wa?tab=pengaturan', permanent: false },
       { source: '/wa/connect', destination: '/wa?tab=sambungkan', permanent: false },
       { source: '/wa/templates', destination: '/wa?tab=template', permanent: false },
       { source: '/wa/logs', destination: '/wa?tab=log', permanent: false },
-      { source: '/reminder', destination: '/wa?tab=reminder', permanent: false },
+      // Fitur pengingat WA dihapus (2026-12-24): URL lama diarahkan ke halaman WA umum.
+      { source: '/reminder', destination: '/wa', permanent: false },
     ];
   },
   webpack: (config) => {

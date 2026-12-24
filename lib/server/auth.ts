@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
-import { queryOne } from './db';
+import { queryExec, queryOne } from './db';
 
 export type SessionUser = {
   id: number;
@@ -165,7 +165,7 @@ export const capabilityRegistry: CapDef[] = [
   { key: 'topologi.view', label: 'Lihat topologi ODP' },
   { key: 'topologi.manage', label: 'Ubah topologi ODP' },
   { key: 'unmanaged.view', label: 'Lihat unmanaged device' },
-  { key: 'wa.send', label: 'Kirim WA (tagihan/kwitansi/reminder)' },
+  { key: 'wa.send', label: 'Kirim WA (tagihan/kwitansi)' },
   { key: 'wa.settings', label: 'Pengaturan WA' },
   { key: 'wa.connect', label: 'Sambungkan device (QR)' },
   { key: 'wa.templates', label: 'Template pesan WA' },
@@ -221,9 +221,46 @@ export function hasCapability(u: SessionUser | null | undefined, key: string) {
 
 // ---------- router password crypto ----------
 // Password router terenkripsi AES-256-GCM (format iv:tag:cipher hex).
-// Fallback key dipakai hanya untuk membaca password lama yang terenkripsi kunci sebelumnya.
-function encryptionKey() { return crypto.createHash('sha256').update(secret()).digest(); }
-function fallbackKey() { return crypto.createHash('sha256').update('gobill-forest-emerald-secret').digest(); }
+//
+// Kunci utama:
+// - Bila ENCRYPTION_KEY diisi: kunci = SHA256(ENCRYPTION_KEY). Ini jalur yang
+//   disarankan agar kunci enkripsi terpisah dari SESSION_SECRET, sehingga
+//   SESSION_SECRET dapat dirotasi tanpa membuat password router tak terbaca.
+// - Bila ENCRYPTION_KEY kosong: kunci = SHA256(SESSION_SECRET) (perilaku lama,
+//   dipertahankan agar data produksi yang sudah ada tetap terbaca). Konsekuensi:
+//   mengganti SESSION_SECRET sebelum ENCRYPTION_KEY dipasang membuat password
+//   router lama tidak terbaca.
+//
+// Migrasi data lama (hanya-baca, lalu re-enkripsi otomatis):
+// - GOBILL_LEGACY_ROUTER_KEY: bila diisi pemilik dengan nilai kunci lama,
+//   kunci itu dipakai HANYA untuk membaca ciphertext lama. Begitu terbaca,
+//   password langsung dienkripsi ulang dengan kunci utama dan ditulis balik
+//   ke DB, jadi env ini boleh dihapus setelah semua router pernah diakses.
+// - Bila ENCRYPTION_KEY baru dipasang, ciphertext lama yang terenkripsi kunci
+//   turunan SESSION_SECRET juga dibaca sekali lalu dienkripsi ulang ke kunci
+//   ENCRYPTION_KEY dengan cara yang sama. Jangan rotasi SESSION_SECRET
+//   sebelum semua router termigrasi.
+// Tidak ada kunci fallback yang ditanam di source.
+function sha256Key(value: string) { return crypto.createHash('sha256').update(value).digest(); }
+
+function encryptionKey() {
+  const dedicated = process.env.ENCRYPTION_KEY || '';
+  if (dedicated) {
+    if (dedicated.length < 16) throw new Error('ENCRYPTION_KEY terlalu pendek (minimal 16 karakter, disarankan 32+ karakter acak).');
+    return sha256Key(dedicated);
+  }
+  return sha256Key(secret());
+}
+
+// Kunci-kunci lama yang hanya boleh dipakai membaca, untuk migrasi satu kali.
+function legacyReadKeys(): Buffer[] {
+  const keys: Buffer[] = [];
+  const legacy = process.env.GOBILL_LEGACY_ROUTER_KEY || '';
+  if (legacy) keys.push(sha256Key(legacy));
+  // Transisi ke ENCRYPTION_KEY: data lama terenkripsi kunci turunan SESSION_SECRET.
+  if (process.env.ENCRYPTION_KEY) keys.push(sha256Key(secret()));
+  return keys;
+}
 
 export function encryptPassword(pt: string): string {
   if (!pt) return '';
@@ -245,22 +282,50 @@ function decryptGCM(key: Buffer, iv: Buffer, tag: Buffer, enc: Buffer): string |
   }
 }
 
+// Re-enkripsi tulis-balik berjalan di latar belakang karena decryptRouter
+// sinkron (dipanggil routerOS()). Update kondisional pada ciphertext lama
+// agar tidak menimpa perubahan password yang terjadi bersamaan.
+const reencryptInFlight = new Set<string>();
+function scheduleReencrypt(routerId: any, oldCiphertext: string, plaintext: string) {
+  const id = Number(routerId);
+  if (!id || reencryptInFlight.has(oldCiphertext)) return;
+  reencryptInFlight.add(oldCiphertext);
+  void (async () => {
+    try {
+      const res = await queryExec(
+        'UPDATE routers SET api_password=? WHERE id=? AND api_password=?',
+        [encryptPassword(plaintext), id, oldCiphertext],
+      );
+      if (res.changes > 0) console.log(`[auth] Password router id=${id} dimigrasi ke kunci enkripsi saat ini.`);
+    } catch (e) {
+      console.error(`[auth] Gagal re-enkripsi password router id=${id}; akan dicoba lagi saat router diakses berikutnya.`, e);
+    } finally {
+      reencryptInFlight.delete(oldCiphertext);
+    }
+  })();
+}
+
 export function decryptRouter(m: any) {
   if (!m) return m;
   const pw = String(m.api_password || '');
   const parts = pw.split(':');
-  if (parts.length === 3) {
-    try {
-      const iv = Buffer.from(parts[0], 'hex');
-      const tag = Buffer.from(parts[1], 'hex');
-      const enc = Buffer.from(parts[2], 'hex');
-      for (const key of [encryptionKey(), fallbackKey()]) {
-        const dec = decryptGCM(key, iv, tag, enc);
-        if (dec !== null) {
-          return { ...m, api_password: dec, _pw_fallback_key: key === fallbackKey() };
-        }
-      }
-    } catch {}
+  const looksEncrypted = parts.length === 3 && parts.every(part => /^[0-9a-fA-F]+$/.test(part) && part.length % 2 === 0);
+  if (!looksEncrypted) return { ...m };
+  const iv = Buffer.from(parts[0], 'hex');
+  const tag = Buffer.from(parts[1], 'hex');
+  const enc = Buffer.from(parts[2], 'hex');
+  const primary = decryptGCM(encryptionKey(), iv, tag, enc);
+  if (primary !== null) return { ...m, api_password: primary, _pw_fallback_key: false };
+  for (const key of legacyReadKeys()) {
+    const dec = decryptGCM(key, iv, tag, enc);
+    if (dec !== null) {
+      scheduleReencrypt(m.id, pw, dec);
+      return { ...m, api_password: dec, _pw_fallback_key: true };
+    }
   }
-  return { ...m };
+  throw new Error(
+    'Password router tersimpan tidak dapat didekripsi dengan kunci saat ini. ' +
+    'Bila password ini terenkripsi kunci lama, isi GOBILL_LEGACY_ROUTER_KEY dengan nilai kunci lama tersebut, restart aplikasi, lalu akses router ini sekali agar password dienkripsi ulang otomatis; setelah semua router termigrasi, hapus GOBILL_LEGACY_ROUTER_KEY. ' +
+    'Bila ENCRYPTION_KEY/SESSION_SECRET baru saja diganti, kembalikan nilai sebelumnya atau masukkan ulang password router ini lewat menu Router.',
+  );
 }
