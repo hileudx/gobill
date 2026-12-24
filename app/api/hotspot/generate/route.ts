@@ -1,8 +1,9 @@
 import { NextRequest } from 'next/server';
-import { queryAll, queryOne, txExec } from '@/lib/server/db';
+import { queryAll, queryExec, queryOne } from '@/lib/server/db';
 import { fail, json, requireCap } from '@/lib/server/auth';
 import { nowLocalString } from '@/lib/server/helpers';
-import { makeBatchId, pushHotspotUsers, randomCode, sanitizePrefix, type VoucherUser } from '@/lib/server/hotspot';
+import { makeBatchId, pushHotspotUsers, randomCode, removeHotspotUser, sanitizePrefix, type VoucherUser } from '@/lib/server/hotspot';
+import { enqueueSyncJob } from '@/lib/server/sync';
 
 const MAX_JUMLAH = 200;
 
@@ -27,6 +28,24 @@ export async function POST(req: NextRequest) {
   if (String(pkg.tipe || 'pppoe') !== 'hotspot') return fail('Paket yang dipilih bukan paket hotspot. Buat paket bertipe Hotspot di menu Paket.', 400);
   const router = await queryOne('SELECT * FROM routers WHERE id=?', [routerId]);
   if (!router) return fail('Router tidak ditemukan.', 404);
+
+  // Idempotency (T6): klien mengirim UUID per klik generate; pengiriman
+  // ulang dengan kunci sama mengembalikan batch yang sama, bukan batch kedua.
+  const idempotencyKey = String(b.idempotency_key || '').trim().slice(0, 128);
+  if (idempotencyKey) {
+    const existingBatch = await queryOne(
+      'SELECT batch_id FROM hotspot_batches WHERE idempotency_key=?', [idempotencyKey]);
+    if (existingBatch) {
+      const vouchers = await queryAll(
+        'SELECT v.*, r.lokasi_site AS router_name, r.ip_address AS router_ip FROM hotspot_vouchers v LEFT JOIN routers r ON r.id=v.router_id WHERE v.batch_id=? ORDER BY v.id ASC',
+        [existingBatch.batch_id]);
+      return json({
+        success: true,
+        message: 'Batch ini sudah pernah dibuat (idempotency key sama); menampilkan batch yang sama.',
+        batch_id: existingBatch.batch_id, vouchers, gagal: [], duplikat: true,
+      });
+    }
+  }
 
   const profile = String(pkg.profile_mikrotik || 'default').trim() || 'default';
   const batchId = makeBatchId();
@@ -65,29 +84,101 @@ export async function POST(req: NextRequest) {
     return fail(`Tidak bisa membuat ${jumlah} username unik. Perpanjang kode atau coba lagi.`, 400);
   }
 
-  const pushed = await pushHotspotUsers(router, users);
-  if (!pushed.ok.length) {
-    const first = pushed.fail[0]?.message || 'Gagal membuat voucher di MikroTik.';
-    return json({ success: false, message: `Gagal konek/ membuat voucher di MikroTik ${router.ip_address}: ${first}`, gagal: pushed.fail, batch_id: batchId }, 502);
+  // Catat batch idempotency sebelum membuat voucher: pemenang race yang
+  // meng-insert kunci ini yang melanjutkan; yang kalah mengembalikan batch
+  // pemenang.
+  if (idempotencyKey) {
+    const claimed = await queryExec(
+      'INSERT INTO hotspot_batches (idempotency_key, batch_id, created_at) VALUES (?,?,?) ON CONFLICT DO NOTHING',
+      [idempotencyKey, batchId, nowLocalString()]);
+    if (!claimed.changes) {
+      const winner = await queryOne(
+        'SELECT batch_id FROM hotspot_batches WHERE idempotency_key=?', [idempotencyKey]);
+      const vouchers = winner ? await queryAll(
+        'SELECT v.*, r.lokasi_site AS router_name, r.ip_address AS router_ip FROM hotspot_vouchers v LEFT JOIN routers r ON r.id=v.router_id WHERE v.batch_id=? ORDER BY v.id ASC',
+        [winner.batch_id]) : [];
+      return json({
+        success: true,
+        message: 'Batch ini sedang/sudah dibuat (idempotency key sama); menampilkan batch yang sama.',
+        batch_id: winner?.batch_id || batchId, vouchers, gagal: [], duplikat: true,
+      });
+    }
   }
 
+  // T6: insert baris pending DULU, baru push ke MikroTik, lalu tandai
+  // aktif/gagal. Kegagalan di tengah tidak meninggalkan voucher hidup tanpa
+  // catatan DB; yang gagal masuk outbox untuk di-retry cron.
   const createdAt = nowLocalString();
-  const sql = 'INSERT INTO hotspot_vouchers (router_id, package_id, batch_id, username, password, mode, profile, nama_paket, harga, durasi, status, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)';
-  await txExec(pushed.ok.map(v => [
-    sql, routerId, packageId, batchId, v.username, v.password, mode, v.profile,
-    String(pkg.nama_paket || ''), Number(pkg.harga || 0), v.limitUptime, 'aktif', (u as any).id, createdAt,
-  ]));
+  const pending: Array<{ id: number; user: VoucherUser }> = [];
+  const gagal: Array<{ username: string; message: string }> = [];
+  for (const v of users) {
+    const res = await queryExec(
+      `INSERT INTO hotspot_vouchers (router_id, package_id, batch_id, username, password, mode, profile, nama_paket, harga, durasi, status, sync_status, created_by, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,'nonaktif','pending',?,?) ON CONFLICT DO NOTHING`,
+      [routerId, packageId, batchId, v.username, v.password, mode, v.profile,
+        String(pkg.nama_paket || ''), Number(pkg.harga || 0), v.limitUptime, (u as any).id, createdAt]);
+    if (res.changes > 0 && res.lastInsertId) pending.push({ id: res.lastInsertId, user: v });
+    else gagal.push({ username: v.username, message: 'Username sudah tercatat di aplikasi untuk router ini.' });
+  }
+  if (!pending.length) {
+    return json({ success: false, message: 'Semua username voucher bentrok dengan data yang sudah ada. Coba lagi.', gagal, batch_id: batchId }, 409);
+  }
+
+  const pushed = await pushHotspotUsers(router, pending.map(x => x.user));
+  const okNames = new Set(pushed.ok.map(v => v.username));
+  const failByName = new Map(pushed.fail.map(f => [f.username, f.message]));
+  try {
+    for (const item of pending) {
+      if (okNames.has(item.user.username)) {
+        await queryExec("UPDATE hotspot_vouchers SET status='aktif', sync_status='synced' WHERE id=?", [item.id]);
+      } else {
+        await queryExec("UPDATE hotspot_vouchers SET sync_status='gagal' WHERE id=?", [item.id]);
+        gagal.push({ username: item.user.username, message: failByName.get(item.user.username) || 'Gagal dibuat di MikroTik.' });
+        await enqueueSyncJob('hotspot_create', { voucher_id: item.id }, {
+          routerId, dedupKey: `hotspot_create:${item.id}`,
+        }).catch(e => console.error('[hotspot generate] enqueue sync gagal', e));
+      }
+    }
+  } catch (e: any) {
+    // Kompensasi: voucher yang sudah terlanjur dibuat di MikroTik tetapi
+    // penandaannya di DB gagal dihapus lagi dari MikroTik (best-effort),
+    // baris pending tetap tercatat untuk rekonsiliasi/outbox.
+    for (const v of pushed.ok) {
+      await removeHotspotUser(router, v.username).catch(() => null);
+      const item = pending.find(x => x.user.username === v.username);
+      if (item) {
+        await enqueueSyncJob('hotspot_create', { voucher_id: item.id }, {
+          routerId, dedupKey: `hotspot_create:${item.id}`,
+        }).catch(() => {});
+      }
+    }
+    console.error('[hotspot generate] gagal menandai hasil push, kompensasi hapus dijalankan', e);
+    return json({
+      success: false,
+      message: 'Voucher tercatat sebagai pending tetapi penandaan hasil gagal; pembuatan dijadwalkan ulang otomatis. Periksa daftar voucher/menu Cron.',
+      batch_id: batchId, gagal,
+    }, 500);
+  }
 
   const vouchers = await queryAll(
     'SELECT v.*, r.lokasi_site AS router_name, r.ip_address AS router_ip FROM hotspot_vouchers v LEFT JOIN routers r ON r.id=v.router_id WHERE v.batch_id=? ORDER BY v.id ASC',
     [batchId],
   );
-  const gagalNote = pushed.fail.length ? ` ${pushed.fail.length} voucher gagal dibuat di MikroTik.` : '';
+  const aktifCount = vouchers.filter((v: any) => v.status === 'aktif' && v.sync_status === 'synced').length;
+  if (!aktifCount) {
+    const first = gagal[0]?.message || 'Gagal membuat voucher di MikroTik.';
+    return json({
+      success: false,
+      message: `Belum ada voucher yang aktif di MikroTik ${router.ip_address}: ${first} Voucher tercatat pending/gagal dan dijadwalkan sinkronisasi ulang otomatis (menu Cron).`,
+      gagal, batch_id: batchId, vouchers,
+    }, 502);
+  }
+  const gagalNote = gagal.length ? ` ${gagal.length} voucher belum aktif di MikroTik dan dijadwalkan sinkronisasi ulang.` : '';
   return json({
     success: true,
-    message: `${pushed.ok.length} voucher hotspot dibuat.${gagalNote}`,
+    message: `${aktifCount} voucher hotspot dibuat.${gagalNote}`,
     batch_id: batchId,
     vouchers,
-    gagal: pushed.fail,
+    gagal,
   });
 }

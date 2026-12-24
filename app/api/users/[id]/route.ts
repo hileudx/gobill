@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { queryExec, queryOne } from '@/lib/server/db';
+import bcrypt from 'bcryptjs';
 import { fail, ok, requireCap } from '@/lib/server/auth';
 
 export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -9,6 +10,11 @@ export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: stri
   const targetId = Number(id);
   if (!targetId) return fail('ID tidak valid.', 400);
   if (targetId === (me as any).id) return fail('Tidak bisa menghapus akun sendiri.', 400);
+  const body = await req.json().catch(() => ({}));
+  const actorRow = await queryOne('SELECT password FROM users WHERE id=?', [(me as any).id]);
+  if (!actorRow || !(await bcrypt.compare(String(body?.current_password || ''), String(actorRow.password || '')))) {
+    return fail('Password Anda saat ini tidak sesuai. Menghapus pengguna wajib konfirmasi password Anda.', 400);
+  }
   const target = await queryOne('SELECT id, role FROM users WHERE id=?', [targetId]);
   if (!target) return fail('User tidak ditemukan.', 404);
   if (String(target.role) === 'super_admin' && (me as any).role !== 'super_admin') {

@@ -16,8 +16,8 @@ export default function ProfileForms({ user }: any) {
 
   async function savePw(e: any) {
     e.preventDefault();
-    if (pw.new_password.length < 6) {
-      toast.error('Password baru minimal 6 karakter.');
+    if (pw.new_password.length < 10) {
+      toast.error('Password baru minimal 10 karakter.');
       return;
     }
     if (pw.new_password !== pw.confirm_password) {
@@ -60,11 +60,11 @@ export default function ProfileForms({ user }: any) {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="pf-new">Password Baru</Label>
-              <Input id="pf-new" type="password" autoComplete="new-password" value={pw.new_password} onChange={e => setP('new_password', e.target.value)} required minLength={6} />
+              <Input id="pf-new" type="password" autoComplete="new-password" value={pw.new_password} onChange={e => setP('new_password', e.target.value)} required minLength={10} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="pf-conf">Konfirmasi Password Baru</Label>
-              <Input id="pf-conf" type="password" autoComplete="new-password" value={pw.confirm_password} onChange={e => setP('confirm_password', e.target.value)} required minLength={6} />
+              <Input id="pf-conf" type="password" autoComplete="new-password" value={pw.confirm_password} onChange={e => setP('confirm_password', e.target.value)} required minLength={10} />
             </div>
             <Button type="submit" disabled={b}>{b ? <Loader2 className="animate-spin" /> : null}Ubah Password</Button>
           </form>

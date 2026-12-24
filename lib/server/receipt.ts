@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -30,10 +31,12 @@ export async function renderReceipt(data:{number:string;paidDate:string;customer
   const text=expanded.map((r,i)=>`<text x="40" y="${startY+i*rowH}" class="label">${esc(r.label)}</text><text x="230" y="${startY+i*rowH}" class="${r.bold?'bold':''}">${esc(r.value)}</text>`).join('');
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="white"/><rect x="0" y="0" width="${width}" height="90" fill="#111"/><text x="400" y="143" text-anchor="middle" class="title">KWITANSI PEMBAYARAN</text><style>text{font-family:Arial,sans-serif;font-size:18px;fill:#111}.label{fill:#5a5a5a}.bold{font-weight:bold}.title{font-size:30px;font-weight:bold}</style>${text}<text x="60" y="${endY+55}">Penerima,</text><text x="60" y="${endY+130}">(${esc(data.admin)})</text><rect x="530" y="${endY-5}" width="220" height="80" fill="none" stroke="#c81e1e" stroke-width="3"/><rect x="535" y="${endY}" width="210" height="70" fill="none" stroke="#c81e1e" stroke-width="2"/><text x="640" y="${endY+48}" text-anchor="middle" style="font-size:30px;font-weight:bold;fill:#c81e1e">LUNAS</text></svg>`;
   const png=await sharp(Buffer.from(svg)).png().toBuffer();
-  const filename=`kwitansi-${safeName(data.number)}.png`;
+  // Nama acak CSPRNG: nomor tagihan saja dapat ditebak, jadi tidak boleh
+  // menjadi satu-satunya pembeda nama file kwitansi.
+  const filename=`kwitansi-${safeName(data.number)}-${crypto.randomBytes(16).toString('hex')}.png`;
   const directory=path.resolve(process.env.GOBILL_DATA_DIR || path.join(process.cwd(),'data'),'uploads');
   await fs.mkdir(directory,{recursive:true});
   const fullPath=path.join(directory,filename);
-  await fs.writeFile(fullPath,png,{mode:0o644});
+  await fs.writeFile(fullPath,png,{mode:0o600});
   return {filename,fullPath,publicPath:`/assets/img/${filename}`};
 }

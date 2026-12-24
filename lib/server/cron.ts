@@ -1,11 +1,14 @@
 import { getSetting, queryAll, queryExec, queryOne, saveSetting } from './db';
-import { processWaQueue, queueReminder } from './wa';
+import { processWaQueue } from './wa';
 import { routerOS, rosTrap } from './routeros';
+import {
+  acquireLease, releaseLease, leaseActive,
+  applyPppoeEnsure, enqueueSyncJob, processSyncJobs, getSyncJobsSummary,
+} from './sync';
 
 const defs = [
   { key:'wa_queue', name:'Proses Antrean WA', desc:'Kirim antrean WA yang tertunda sesuai jadwal.', enabled:false, interval:5 },
-  { key:'reminder_h1', name:'Reminder H-1', desc:'Antrekan reminder jatuh tempo besok.', enabled:false, interval:1440 },
-  { key:'reminder_h0', name:'Reminder H-0', desc:'Antrekan reminder jatuh tempo hari ini.', enabled:false, interval:1440 },
+  { key:'sync_jobs', name:'Sinkronisasi MikroTik', desc:'Retry outbox sinkronisasi DB ke MikroTik (aktivasi/isolir/voucher yang gagal).', enabled:true, interval:5 },
   { key:'sync_koneksi', name:'Sinkron Koneksi', desc:'Sinkronkan status koneksi PPPoE dari MikroTik.', enabled:true, interval:5 },
   { key:'auto_isolir', name:'Auto Isolir', desc:'Isolir pelanggan menunggak melewati jatuh tempo.', enabled:false, interval:1440 },
 ];
@@ -35,7 +38,9 @@ async function syncConnections() {
   const routers = await queryAll('SELECT * FROM routers ORDER BY lokasi_site ASC');
   let updated=0;
   for (const router of routers) {
-    const client = routerOS(router,5000);
+    let client;
+    try { client = routerOS(router,5000); }
+    catch (e) { console.error('[cron sync] router', router.id, e); continue; }
     if (!await client.connect()) {
       await queryExec("UPDATE routers SET status='offline',last_check=datetime('now','localtime') WHERE id=?",[router.id]);
       continue;
@@ -69,37 +74,49 @@ async function syncConnections() {
 
 async function autoIsolir() {
   const customers = await queryAll("SELECT c.id,c.pppoe_username,c.router_id,c.nama_pelanggan FROM customers c WHERE c.status='aktif' AND EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id=c.id AND i.status NOT IN ('paid','lunas') AND date(i.batas_bayar)<date('now','localtime'))");
-  let count=0, failed=0;
+  let count=0, failed=0, queued=0;
   for (const customer of customers) {
-    const router = await queryOne('SELECT * FROM routers WHERE id=?',[customer.router_id]);
-    if (!router || !customer.router_id || !customer.pppoe_username) { failed++; continue; }
-    const client = routerOS(router,5000);
-    if (!await client.connect()) { failed++; continue; }
-    try {
-      const secrets = await client.comm('/ppp/secret/print',{ '?name':String(customer.pppoe_username) },['?name']);
-      const secret = secrets.find(r => r.name === customer.pppoe_username);
-      if (!secret?.['.id'] || rosTrap(secrets)) { failed++; continue; }
-      const disable = await client.talk(['/ppp/secret/set',`=.id=${secret['.id']}`,'=disabled=yes']);
-      if (rosTrap(disable)) { failed++; continue; }
-      const active = await client.comm('/ppp/active/print',{ '?name':String(customer.pppoe_username) },['?name']);
-      for (const session of active) if (session.name === customer.pppoe_username && session['.id']) await client.talk(['/ppp/active/remove',`=.id=${session['.id']}`]);
-      await queryExec("UPDATE customers SET status='isolir' WHERE id=?",[customer.id]);
-      count++;
-    } catch (e) { failed++; console.error('[cron auto-isolir]',e); }
-    finally { client.disconnect(); }
+    if (!customer.router_id || !customer.pppoe_username) { failed++; continue; }
+    // Klaim kondisional + recheck tunggakan dalam satu UPDATE (T5): bila
+    // pelanggan baru saja lunas setelah snapshot di atas, EXISTS gagal dan
+    // pelanggan TIDAK diisolir. Status DB menjadi 'isolir' lebih dulu
+    // sebagai keadaan yang diinginkan; kegagalan MikroTik masuk outbox.
+    const claim = await queryExec(
+      `UPDATE customers SET status='isolir' WHERE id=? AND status='aktif'
+       AND EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id=customers.id
+                   AND i.status NOT IN ('paid','lunas') AND date(i.batas_bayar)<date('now','localtime'))`,
+      [customer.id],
+    );
+    if (!claim.changes) continue;
+    const result = await applyPppoeEnsure(Number(customer.id));
+    if (result.ok) count++;
+    else {
+      queued++;
+      await enqueueSyncJob('pppoe_ensure', { customer_id: Number(customer.id) }, {
+        customerId: Number(customer.id), routerId: Number(customer.router_id),
+        dedupKey: `pppoe_ensure:${customer.id}`,
+      }).catch(e => console.error('[cron auto-isolir] enqueue gagal', e));
+    }
   }
-  return { message:`Auto-isolir: ${count} pelanggan diisolir.${failed ? ` ${failed} pelanggan gagal/lewati.` : ''}`,count,failed };
+  return { message:`Auto-isolir: ${count} pelanggan diisolir.${queued ? ` ${queued} menunggu sinkronisasi MikroTik (outbox).` : ''}${failed ? ` ${failed} pelanggan gagal/lewati (router/username kosong).` : ''}`,count,failed,queued };
 }
 
 export async function runCronJob(key: string) {
-  if (running.has(key)) throw new Error('Job sedang berjalan.');
   if (!defs.some(d => d.key === key)) throw new Error('Job tidak ditemukan.');
+  if (running.has(key)) throw new Error('Job sedang berjalan.');
+  // Lease DB (T8): dua instance tidak menjalankan job yang sama bersamaan.
+  // TTL cukup longgar untuk job terlama (antrean WA dengan delay antar pesan).
+  const ttlMs = key === 'wa_queue' ? 35 * 60 * 1000 : 15 * 60 * 1000;
+  const token = await acquireLease(`cron:${key}`, ttlMs);
+  if (!token) throw new Error('Job sedang berjalan.');
   running.add(key);
   try {
+    // last_run ditulis saat mulai (bukan setelah selesai) agar scheduler
+    // instance lain tidak memicu job yang sama selama job ini berjalan.
+    await setLast(key, 'running', 'Job dimulai.');
     let out: any;
     if (key === 'wa_queue') out = await processWaQueue(false);
-    else if (key === 'reminder_h1') out = await queueReminder(1,'');
-    else if (key === 'reminder_h0') out = await queueReminder(0,'');
+    else if (key === 'sync_jobs') out = await processSyncJobs();
     else if (key === 'sync_koneksi') out = await syncConnections();
     else if (key === 'auto_isolir') out = await autoIsolir();
     const message = String(out?.message || 'Job selesai.');
@@ -108,7 +125,10 @@ export async function runCronJob(key: string) {
   } catch (e: any) {
     await setLast(key,'error',e?.message || String(e));
     throw e;
-  } finally { running.delete(key); }
+  } finally {
+    running.delete(key);
+    await releaseLease(`cron:${key}`, token);
+  }
 }
 
 export async function getCronData() {
@@ -117,9 +137,11 @@ export async function getCronData() {
   for (const def of defs) {
     const cfg = await config(def);
     configs[def.key] = cfg;
-    jobs.push({ key:def.key,name:def.name,desc:def.desc,enabled:cfg.enabled,interval:cfg.intervalMin,lastStatus:cfg.lastStatus,lastResult:cfg.lastResult,lastRun:cfg.lastRun,running:running.has(def.key),nextRun:cfg.enabled?`tiap ${cfg.intervalMin} mnt`:'' });
+    const isRunning = running.has(def.key) || await leaseActive(`cron:${def.key}`);
+    jobs.push({ key:def.key,name:def.name,desc:def.desc,enabled:cfg.enabled,interval:cfg.intervalMin,lastStatus:cfg.lastStatus,lastResult:cfg.lastResult,lastRun:cfg.lastRun,running:isRunning,nextRun:cfg.enabled?`tiap ${cfg.intervalMin} mnt`:'' });
   }
-  return { success:true,jobs,config:configs,state:{startedAt,running:Object.fromEntries(defs.map(d=>[d.key,running.has(d.key)]))} };
+  const syncJobs = await getSyncJobsSummary();
+  return { success:true,jobs,config:configs,syncJobs,state:{startedAt,running:Object.fromEntries(jobs.map(j=>[j.key,j.running]))} };
 }
 
 export async function saveCronSettings(body: Record<string,any>) {

@@ -8,19 +8,17 @@ import WaSettingsPage from './settings/page';
 import WaConnectPage from './connect/page';
 import WaTemplatesPage from './templates/page';
 import WaLogsPage from './logs/page';
-import ReminderPage from '../reminder/page';
 
-// Satu halaman WhatsApp bertab: /wa?tab=pengaturan|sambungkan|template|log|reminder
+// Satu halaman WhatsApp bertab: /wa?tab=pengaturan|sambungkan|template|log
 // Isi tiap tab memakai ulang halaman lama apa adanya (logika tidak ditulis
 // ulang); capability per tab sama seperti halaman lama dan tab yang tidak
 // berhak disembunyikan. URL lama (/wa/settings, /wa/connect,
-// /wa/templates, /wa/logs, /reminder) redirect ke tab yang benar.
+// /wa/templates, /wa/logs) redirect ke tab yang benar.
 const TABS = [
   { key: 'pengaturan', label: 'Pengaturan', cap: 'wa.settings', component: WaSettingsPage },
   { key: 'sambungkan', label: 'Sambungkan', cap: 'wa.connect', component: WaConnectPage },
   { key: 'template', label: 'Template', cap: 'wa.templates', component: WaTemplatesPage },
   { key: 'log', label: 'Log', cap: 'wa.logs', component: WaLogsPage },
-  { key: 'reminder', label: 'Reminder', cap: 'wa.send', component: ReminderPage },
 ];
 
 function Inner() {

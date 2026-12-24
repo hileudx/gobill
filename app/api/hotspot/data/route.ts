@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
   let page = Math.max(1, Math.trunc(Number(sp.get('page') || 1)) || 1);
   page = Math.min(page, Math.max(1, Math.ceil(total / perPage)));
   const rows = await queryAll(
-    'SELECT v.id, v.router_id, v.package_id, v.batch_id, v.username, v.password, v.mode, v.profile, v.nama_paket, v.harga, v.durasi, v.status, v.created_at, r.lokasi_site AS router_name, r.ip_address AS router_ip FROM hotspot_vouchers v LEFT JOIN routers r ON r.id=v.router_id' +
+    'SELECT v.id, v.router_id, v.package_id, v.batch_id, v.username, v.password, v.mode, v.profile, v.nama_paket, v.harga, v.durasi, v.status, v.sync_status, v.created_at, r.lokasi_site AS router_name, r.ip_address AS router_ip FROM hotspot_vouchers v LEFT JOIN routers r ON r.id=v.router_id' +
       whereSql + ' ORDER BY v.id DESC LIMIT ? OFFSET ?',
     [...params, perPage, (page - 1) * perPage]
   );

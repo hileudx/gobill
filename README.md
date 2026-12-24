@@ -39,14 +39,38 @@ TURSO_AUTH_TOKEN=<token>
 # Paksa SQLite lokal:
 # GOBILL_FORCE_SQLITE=1
 
-# Di belakang reverse proxy TLS:
+# HANYA di belakang reverse proxy/tunnel tepercaya (header X-Forwarded-For
+# dan X-Real-IP dipercaya untuk rate-limit login & deteksi HTTPS):
 # TRUST_PROXY=1
 # COOKIE_SECURE=1
+
+# Kunci enkripsi password router, terpisah dari SESSION_SECRET (disarankan):
+# ENCRYPTION_KEY=...        # min 16, idealnya 32+ char acak
+# Migrasi password router lama (sementara, hapus setelah termigrasi):
+# GOBILL_LEGACY_ROUTER_KEY=...
+# Seed super_admin pertama (tabel users kosong; hapus setelah login):
+# ADMIN_USERNAME=admin
+# ADMIN_PASSWORD=...        # wajib min 12 karakter
 
 # IP server sebagaimana terlihat MikroTik, untuk src-address rule NAT
 # remote modem (opsional, sangat disarankan):
 # GOBILL_SERVER_IP=10.0.0.5
 ```
+
+## Batasan deployment (single-instance)
+
+Dukungan resmi: **satu instance** GoBill per database/router.
+
+Yang kini aman bila terpaksa multi-instance (lease berbasis DB di tabel
+`cron_leases`): job cron tidak berjalan bersamaan di dua instance, proses
+antrean WA tidak dobel, dan outbox sinkronisasi MikroTik (`sync_jobs`)
+di-retry salah satu instance saja. `last_run` cron ditulis saat job mulai.
+
+Yang **belum** aman multi-instance: rate-limit login masih in-memory per
+proses, dan lock sesi remote modem masih in-memory (instance yang baru
+start menyapu rule NAT `BILLING-REMOTE` instance lain). SQLite lokal juga
+tidak untuk dibagi antar instance; gunakan Turso/Postgres bila bereksperimen
+multi-instance, dan tetap anggap itu di luar dukungan resmi.
 
 ## Remote modem pelanggan
 
@@ -63,7 +87,13 @@ field lain, tetapi remote-nya ditolak sampai portnya diganti.
 Lock sesi remote in-memory: jalankan **satu instance** GoBill per
 router.
 
-Login awal mengikuti seed di database (`ADMIN_PASSWORD` / `GOBILL_SEED_ADMIN123=1` bila tabel users kosong).
+Login awal: bila tabel users kosong, super_admin pertama dibuat dari `ADMIN_USERNAME` (default `admin`) + `ADMIN_PASSWORD` (wajib minimal 12 karakter). Tidak ada password default; hapus `ADMIN_PASSWORD` dari env setelah login pertama.
+
+## Keamanan
+
+- Password router terenkripsi AES-256-GCM. Isi `ENCRYPTION_KEY` agar kunci enkripsi terpisah dari `SESSION_SECRET`; tanpa itu kunci diturunkan dari `SESSION_SECRET` (data lama tetap terbaca, tetapi `SESSION_SECRET` tidak boleh diganti). Password lama yang terenkripsi kunci lama dimigrasi dengan mengisi `GOBILL_LEGACY_ROUTER_KEY` sementara: password dibaca sekali lalu dienkripsi ulang otomatis saat router diakses, setelah itu env tersebut dihapus. Bila database pernah berpindah tangan, ganti juga password API MikroTik yang pernah terenkripsi kunci lama.
+- File di `data/uploads` (kwitansi, foto rumah pelanggan) hanya dapat diakses lewat `/assets/img/...` dengan sesi login yang valid; hanya logo aplikasi yang publik. Kwitansi WA dikirim sebagai file gambar ke gateway, bukan link publik.
+- `TRUST_PROXY=1` hanya untuk deployment di belakang proxy/tunnel tepercaya. Rate-limit login memakai bucket IP+username dan IP dengan backoff progresif (in-memory: jalankan satu instance).
 
 ## Struktur
 
@@ -82,6 +112,6 @@ data/gobill.sqlite   # database SQLite lokal
 
 ## Catatan migrasi
 
-Stack aplikasi: Next.js full-stack (App Router + Route Handlers). Fitur mencakup auth, dashboard, pelanggan (termasuk import CSV dan unggah foto lokal), paket, router/MikroTik RouterOS (tes koneksi, PPP secret, profil, sinkronisasi, remote modem), tagihan/pembayaran, pengguna, profil, topologi, OLT, unmanaged PPPoE, cron scheduler, serta gateway WA/GOWA (status, QR, pesan teks/gambar, template, antrean dan reminder) dalam modul Node.js.
+Stack aplikasi: Next.js full-stack (App Router + Route Handlers). Fitur mencakup auth, dashboard, pelanggan (termasuk import CSV dan unggah foto lokal), paket, router/MikroTik RouterOS (tes koneksi, PPP secret, profil, sinkronisasi, remote modem), tagihan/pembayaran, pengguna, profil, topologi, OLT, unmanaged PPPoE, cron scheduler, serta gateway WA/GOWA (status, QR, pesan teks/gambar, template, dan antrean) dalam modul Node.js.
 
 Kwitansi gambar dirender lokal dan dapat dikirim sebagai gambar melalui GOWA. Integrasi penyimpanan Cloudflare R2 belum dipindahkan; foto dan kwitansi disimpan lokal di `data/uploads`. Pastikan kredensial router dan gateway hanya diakses oleh role berizin, dan set `SESSION_SECRET` yang kuat sebelum publikasi.

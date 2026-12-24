@@ -19,7 +19,6 @@ import { formatTanggalWaktu } from '@/lib/client/format';
 const TIPE_OPTIONS = [
   { v: '', l: 'Semua tipe' },
   { v: 'tagihan', l: 'Tagihan' },
-  { v: 'reminder', l: 'Pengingat' },
   { v: 'kwitansi', l: 'Kwitansi' },
   { v: 'aktivasi', l: 'Aktivasi' },
   { v: 'tes', l: 'Tes' },

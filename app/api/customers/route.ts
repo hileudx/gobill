@@ -2,9 +2,11 @@ import { NextRequest } from 'next/server';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
+import crypto from 'node:crypto';
 import { queryAll, queryExec, queryOne, getSetting } from '@/lib/server/db';
 import { fail, hasCapability, json, ok, requireUser } from '@/lib/server/auth';
-import { routerOS, rosTrap } from '@/lib/server/routeros';
+import { applyPppoeEnsure, applyPppoeMigrate, enqueueSyncJob, encryptSyncPassword } from '@/lib/server/sync';
+import { enqueueWa, renderWa, waTemplate } from '@/lib/server/wa';
 import { customerFilter } from '@/lib/server/customer-filter';
 
 export const runtime = 'nodejs';
@@ -28,14 +30,15 @@ async function savePhoto(file: File | null) {
   const buf = Buffer.from(await file.arrayBuffer());
   const ext = imageExt(buf);
   if (!ext) throw new Error('Format foto rumah tidak valid (PNG/JPG/GIF/WebP).');
-  await sharp(buf, { animated: false }).metadata();
-  const name = `customer-${Date.now()}-${cryptoRandom()}.${ext}`;
+  // Re-encode ke WebP: membuang EXIF (termasuk GPS) dan payload polyglot;
+  // metadata tidak ikut tanpa withMetadata(). Nama file dari CSPRNG.
+  const out = await sharp(buf, { animated: false }).rotate().webp({ quality: 85 }).toBuffer();
+  const name = `customer-${crypto.randomBytes(16).toString('hex')}.webp`;
   const dir = path.resolve(process.env.GOBILL_DATA_DIR || path.join(process.cwd(), 'data'), 'uploads');
   await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, name), buf, { mode: 0o644 });
+  await fs.writeFile(path.join(dir, name), out, { mode: 0o600 });
   return `/assets/img/${name}`;
 }
-function cryptoRandom() { return Math.random().toString(36).slice(2, 12); }
 async function getPayload(req: NextRequest) {
   const type = req.headers.get('content-type') || '';
   if (type.includes('multipart/form-data')) {
@@ -56,39 +59,6 @@ async function waOwner(phone: string, excludeId: number) {
   const row = customers.find(c => normalizePhone(String(c.whatsapp || '')) === norm);
   return row ? String(row.nama_pelanggan || '') : '';
 }
-async function createPppSecret(routerId: number, username: string, password: string, profile: string, comment: string) {
-  const row = await queryOne('SELECT * FROM routers WHERE id=?', [routerId]);
-  if (!row) return ' (secret PPPoE belum dibuat: router tidak ditemukan)';
-  const client = routerOS(row, 5000);
-  if (!await client.connect()) return ` (secret PPPoE belum dibuat: gagal konek ke ${row.ip_address})`;
-  try {
-    const existing = await client.comm('/ppp/secret/print', { '?name': username }, ['?name']);
-    const trap = rosTrap(existing);
-    if (trap) return ` (secret PPPoE gagal dicek: ${trap})`;
-    if (existing.some(r => r.name === username)) return ' (secret PPPoE sudah ada di MikroTik)';
-    const result = await client.comm('/ppp/secret/add', { name:username, service:'pppoe', profile:profile || 'default', password:password || username, comment }, ['name','service','profile','password','comment']);
-    const error = rosTrap(result);
-    return error ? ` (secret PPPoE gagal dibuat: ${error})` : ' (secret PPPoE dibuat di MikroTik)';
-  } catch (e: any) { return ` (secret PPPoE gagal dibuat: ${e?.message || e})`; }
-  finally { client.disconnect(); }
-}
-async function setPppSecret(routerId: number, username: string, disabled: boolean) {
-  if (!routerId || !username) return '';
-  const row = await queryOne('SELECT * FROM routers WHERE id=?', [routerId]);
-  if (!row) return '';
-  const client = routerOS(row, 5000);
-  if (!await client.connect()) return ` (gagal update PPPoE di MikroTik ${row.ip_address})`;
-  try {
-    const secrets = await client.comm('/ppp/secret/print', { '?name': username }, ['?name']);
-    const secret = secrets.find(s => s.name === username);
-    if (!secret?.['.id']) return ' (secret PPPoE tidak ditemukan di MikroTik)';
-    const result = await client.talk(['/ppp/secret/set', `=.id=${secret['.id']}`, `=disabled=${disabled ? 'yes' : 'no'}`]);
-    const error = rosTrap(result);
-    return error ? ` (gagal update secret PPPoE: ${error})` : (disabled ? ' Secret PPPoE didisable di MikroTik.' : ' Secret PPPoE diaktifkan lagi di MikroTik.');
-  } catch (e: any) { return ` (gagal update secret PPPoE: ${e?.message || e})`; }
-  finally { client.disconnect(); }
-}
-
 export async function GET(req: NextRequest) {
   const u = await requireUser(req);
   if (u instanceof Response) return u;
@@ -101,7 +71,7 @@ export async function GET(req: NextRequest) {
   const total = Number(count?.c || 0);
   const totalPages = Math.max(1, Math.ceil(total / perPage));
   page = Math.min(page, totalPages);
-  const rows = await queryAll("SELECT c.*, p.nama_paket as package_name, p.harga as package_price, r.lokasi_site as router_name FROM customers c LEFT JOIN packages p ON p.id=c.package_id LEFT JOIN routers r ON r.id=c.router_id" + whereSql + ' ORDER BY c.id DESC LIMIT ? OFFSET ?', [...params, perPage, (page - 1) * perPage]);
+  const rows = await queryAll("SELECT c.*, p.nama_paket as package_name, p.harga as package_price, r.lokasi_site as router_name, (SELECT COUNT(*) FROM sync_jobs sj WHERE sj.customer_id=c.id AND sj.status IN ('pending','failed')) as sync_pending FROM customers c LEFT JOIN packages p ON p.id=c.package_id LEFT JOIN routers r ON r.id=c.router_id" + whereSql + ' ORDER BY c.id DESC LIMIT ? OFFSET ?', [...params, perPage, (page - 1) * perPage]);
   const routers = await queryAll('SELECT id,lokasi_site,ip_address,status FROM routers ORDER BY lokasi_site ASC,id DESC');
   const packages = await queryAll("SELECT * FROM packages WHERE COALESCE(tipe,'pppoe') <> 'hotspot' ORDER BY nama_paket ASC");
   return json({ success:true, rows, total, page, perPage, routers, packages });
@@ -143,27 +113,57 @@ export async function POST(req: NextRequest) {
     if (id) {
       const old = await queryOne('SELECT router_id,pppoe_username FROM customers WHERE id=?', [id]);
       if (!old) return fail('Pelanggan tidak ditemukan.', 404);
+      // Username kosong pada edit tidak boleh tersimpan (secret lama jadi
+      // yatim): pertahankan username lama, atau buat baru bila memang kosong.
+      if (!pppoe) pppoe = String(old.pppoe_username || '').trim() || Date.now().toString();
       if (photoUrl) {
         await queryExec('UPDATE customers SET nama_pelanggan=?,alamat=?,whatsapp=?,router_id=?,package_id=?,status=?,pppoe_username=?,foto_rumah=? WHERE id=?', [name,address,phone,routerId || null,packageId,status,pppoe,photoUrl,id]);
       } else {
         await queryExec('UPDATE customers SET nama_pelanggan=?,alamat=?,whatsapp=?,router_id=?,package_id=?,status=?,pppoe_username=? WHERE id=?', [name,address,phone,routerId || null,packageId,status,pppoe,id]);
       }
-      const rid = routerId || Number(old.router_id || 0);
-      const login = pppoe || String(old.pppoe_username || '');
-      const microMsg = status === 'isolir' ? await setPppSecret(rid, login, true) : await setPppSecret(rid, login, false);
+      // Edit = migrasi secret (T5): secret baru dibuat/diaktifkan sesuai
+      // paket, password PPPoE baru diterapkan, status isolir memutus sesi,
+      // lalu secret lama (username/router berubah) dinonaktifkan+dihapus.
+      // Kegagalan MikroTik dicatat ke outbox untuk di-retry cron.
+      const migrated = await applyPppoeMigrate(id, Number(old.router_id || 0), String(old.pppoe_username || ''), passwordPppoe);
+      let microMsg = ' ' + migrated.message;
+      if (!migrated.ok) {
+        await enqueueSyncJob('pppoe_migrate', {
+          customer_id: id,
+          old_router_id: Number(old.router_id || 0),
+          old_username: String(old.pppoe_username || ''),
+          password_enc: encryptSyncPassword(passwordPppoe),
+        }, { customerId: id, routerId: routerId || Number(old.router_id || 0), dedupKey: `pppoe_migrate:${id}` })
+          .catch(e => console.error('[customers edit] enqueue sync gagal', e));
+        microMsg += ' Dijadwalkan sinkronisasi ulang otomatis; lihat menu Cron.';
+      }
       return ok('Pelanggan berhasil diubah.' + microMsg);
     }
 
-    const pkg = await queryOne('SELECT profile_mikrotik FROM packages WHERE id=?', [packageId]);
     const saved = await queryExec("INSERT INTO customers (nama_pelanggan,alamat,whatsapp,pppoe_username,router_id,package_id,status,status_koneksi,foto_rumah) VALUES (?,?,?,?,?,?,'aktif','offline',?)", [name,address,phone,pppoe,routerId || null,packageId,photoUrl || null]);
     let microMsg = '';
-    if (routerId) microMsg = await createPppSecret(routerId, pppoe, passwordPppoe, String(pkg?.profile_mikrotik || 'default'), name);
+    if (routerId) {
+      const ensured = await applyPppoeEnsure(saved.lastInsertId, passwordPppoe);
+      microMsg = ' ' + ensured.message;
+      if (!ensured.ok) {
+        await enqueueSyncJob('pppoe_ensure', {
+          customer_id: saved.lastInsertId,
+          password_enc: encryptSyncPassword(passwordPppoe),
+        }, { customerId: saved.lastInsertId, routerId, dedupKey: `pppoe_ensure:${saved.lastInsertId}` })
+          .catch(e => console.error('[customers create] enqueue sync gagal', e));
+        microMsg += ' Dijadwalkan sinkronisasi ulang otomatis; lihat menu Cron.';
+      }
+    }
     let waInfo = '';
     if ((await getSetting('wa_enabled','0')) === '1' && normalizePhone(phone)) {
-      const template = await getSetting('wa_tpl_aktivasi', 'Halo {{nama}}, layanan Anda sudah terdaftar. ID PPPoE: {{ppp}}');
-      const message = template.replaceAll('{{nama}}', name).replaceAll('{{ppp}}', pppoe);
-      await queryExec("INSERT INTO wa_queue (customer_id,tipe,target,pesan,status) VALUES (?,?,?,?, 'pending')", [saved.lastInsertId,'aktivasi',normalizePhone(phone),message]);
-      waInfo = ', WA aktivasi diantrekan.';
+      const template = await waTemplate('wa_tpl_aktivasi');
+      const message = await renderWa(template, { nama: name, ppp: pppoe });
+      const queued = await enqueueWa({
+        customerId: saved.lastInsertId, tipe: 'aktivasi',
+        target: normalizePhone(phone), pesan: message,
+        dedupKey: `aktivasi:${saved.lastInsertId}`,
+      }).catch(() => false);
+      if (queued) waInfo = ', WA aktivasi diantrekan.';
     }
     return json({ success:true, message:`Pelanggan ditambahkan (PPPoE: ${pppoe})${microMsg}${waInfo}`, id:saved.lastInsertId, customer_id:saved.lastInsertId });
   } catch (e: any) {

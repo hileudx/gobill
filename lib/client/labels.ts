@@ -35,7 +35,7 @@ export function labelStatusWa(v: unknown): string {
   }
 }
 
-/** Tipe pesan WA: aktivasi/tagihan/kwitansi/reminder/tes. */
+/** Tipe pesan WA: aktivasi/tagihan/kwitansi/tes/manual. */
 export function labelTipeWa(v: unknown): string {
   switch (norm(v)) {
     case 'aktivasi':
@@ -44,8 +44,6 @@ export function labelTipeWa(v: unknown): string {
       return 'Tagihan';
     case 'kwitansi':
       return 'Kwitansi';
-    case 'reminder':
-      return 'Pengingat';
     case 'tes':
     case 'test':
       return 'Tes';

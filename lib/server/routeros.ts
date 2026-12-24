@@ -7,8 +7,10 @@ class WordReader {
   private size = 0;
   private waiters: Array<() => void> = [];
   private closed: Error | null = null;
+  private socket: Socket;
 
-  constructor(private socket: Socket) {
+  constructor(socket: Socket) {
+    this.socket = socket;
     socket.on('data', (chunk: Buffer) => {
       this.chunks.push(Buffer.from(chunk));
       this.size += chunk.length;
@@ -73,7 +75,16 @@ function encodeLength(n: number): Buffer {
 export class RouterOSClient {
   private socket: Socket | null = null;
   private reader: WordReader | null = null;
-  constructor(private host: string, private port: number, private username: string, private password: string, private timeout = 5000) {}
+  private host: string;
+  private port: number;
+  private username: string;
+  private password: string;
+  private timeout: number;
+  private tagSeq = 0;
+  constructor(host: string, port: number, username: string, password: string, timeout = 5000) {
+    this.host = host; this.port = port; this.username = username;
+    this.password = password; this.timeout = timeout;
+  }
 
   private async writeWord(word: string) {
     const buf = Buffer.from(word, 'utf8');
@@ -107,17 +118,29 @@ export class RouterOSClient {
 
   async talk(words: string[]): Promise<Array<Record<string, any>>> {
     if (!this.socket || !this.reader) throw new Error('MikroTik tidak terhubung.');
-    for (const w of words) await this.writeWord(w);
+    // .tag per perintah: kalimat respons membawa tag yang sama, sehingga
+    // sisa kalimat perintah lain tidak bisa menggeser pembacaan ini.
+    const tag = `gobill-${++this.tagSeq}`;
+    const tagged = words.some(w => w.startsWith('.tag=')) ? words : [...words, `.tag=${tag}`];
+    for (const w of tagged) await this.writeWord(w);
     await this.writeWord('');
     const rows: Array<Record<string, any>> = [];
     let current: Record<string, any> = {};
     for (;;) {
       const word = await this.reader.word(this.timeout);
       if (!word) {
-        if (Object.keys(current).length) rows.push(current);
-        const terminal = !!(current['!done'] || current['!trap'] || current['!fatal']);
+        // Akhir satu kalimat. PENTING (temuan T4): !trap BUKAN terminal —
+        // RouterOS mengirim !trap lalu !done sebagai kalimat terpisah.
+        // Berhenti di !trap meninggalkan !done di buffer dan perintah
+        // berikutnya membaca hasil kosong/salah. Hanya !done (atau !fatal,
+        // koneksi mati) yang mengakhiri respons.
+        const sentenceTag = current['.tag'];
+        const terminal = !!(current['!done'] || current['!fatal']);
+        if (Object.keys(current).length && (sentenceTag === undefined || sentenceTag === tag)) {
+          rows.push(current);
+        }
         current = {};
-        if (terminal) return rows;
+        if (terminal && (sentenceTag === undefined || sentenceTag === tag)) return rows;
       } else if (word.startsWith('!')) {
         current[word] = true;
       } else if (word.startsWith('=')) {

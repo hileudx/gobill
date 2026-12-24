@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getSetting, queryAll, queryExec, queryOne } from '@/lib/server/db';
+import { enqueueWa, renderWa, waTemplate } from '@/lib/server/wa';
 import { fail, ok, requireCap } from '@/lib/server/auth';
 
 function phoneNormalize(value: string) {
@@ -8,9 +9,6 @@ function phoneNormalize(value: string) {
   return digits;
 }
 function rupiah(value: any) { return new Intl.NumberFormat('id-ID').format(Number(value || 0)); }
-function render(template: string, values: Record<string,string>) {
-  return template.replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (_, key) => values[key] ?? '');
-}
 
 export async function POST(req: NextRequest) {
   const u = await requireCap(req, 'invoices.mass');
@@ -35,11 +33,11 @@ export async function POST(req: NextRequest) {
   const waEnabled = (await getSetting('wa_enabled','0')) === '1';
   for (const c of customers) {
     const base = `INV-${periode.replace('-','')}-${c.id}`;
-    let inserted = false, invoiceNo = '';
+    let inserted = false, invoiceNo = '', invoiceId = 0;
     for (let suffix = 1; suffix <= 99; suffix++) {
       invoiceNo = suffix === 1 ? base : `${base}-${suffix}`;
       const res = await queryExec("INSERT INTO invoices (nomor_tagihan,customer_id,periode_bulan,total_tagihan,tanggal_dibuat,batas_bayar,status) VALUES (?,?,?, ?,datetime('now','localtime'),?,'unpaid') ON CONFLICT DO NOTHING", [invoiceNo,c.id,periode,Number(c.harga || 0),`${batas} 23:59:59`]);
-      if (res.changes > 0) { inserted = true; break; }
+      if (res.changes > 0) { inserted = true; invoiceId = res.lastInsertId; break; }
       const dup = await queryOne('SELECT id FROM invoices WHERE customer_id=? AND periode_bulan=?', [c.id,periode]);
       if (dup) break;
     }
@@ -48,15 +46,21 @@ export async function POST(req: NextRequest) {
     if (!wantWA) continue;
     const phone = phoneNormalize(String(c.whatsapp || ''));
     // Gateway WA nonaktif TIDAK membatalkan antrean: pesan tetap masuk
-    // wa_queue dan terkirim setelah WA diaktifkan (konsisten dengan reminder).
+    // wa_queue dan terkirim setelah WA diaktifkan.
     if (!phone) { waSkip++; continue; }
-    const dup = await queryOne("SELECT id FROM wa_queue WHERE status='pending' AND customer_id=? AND pesan LIKE ? LIMIT 1", [c.id,`%${invoiceNo}%`]);
-    if (dup) { waSkip++; continue; }
-    const tpl = await getSetting('wa_tpl_tagihan', 'Halo {{nama}}, tagihan periode {{periode}} sebesar Rp {{nominal}} ({{nomor}}) jatuh tempo {{jatuh_tempo}}.');
-    const message = render(tpl, { nama:String(c.nama_pelanggan || ''), periode, nominal:rupiah(c.harga), nomor:invoiceNo, jatuh_tempo:batas });
+    // Renderer bersama ({{nama}} dan {nama} sama), template kosong -> default,
+    // dedup_key unik per tagihan per hari + invoice_id untuk validasi ulang
+    // sebelum kirim (T7).
+    const tpl = await waTemplate('wa_tpl_tagihan');
+    const message = await renderWa(tpl, { nama:String(c.nama_pelanggan || ''), periode, nominal:'Rp ' + rupiah(c.harga), nomor:invoiceNo, jatuh_tempo:batas });
+    const todayJakarta = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
     try {
-      await queryExec("INSERT INTO wa_queue (customer_id,tipe,target,pesan,status) VALUES (?,?,?,?, 'pending')", [c.id,'tagihan',phone,message]);
-      waQueued++;
+      const queued = await enqueueWa({
+        customerId: c.id, invoiceId: invoiceId || null, tipe: 'tagihan',
+        target: phone, pesan: message,
+        dedupKey: invoiceId ? `tagihan:${invoiceId}:${todayJakarta}` : null,
+      });
+      if (queued) waQueued++; else waSkip++;
     } catch { waFailed++; }
   }
   let waInfo = '';

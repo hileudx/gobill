@@ -3,6 +3,8 @@ import bcrypt from 'bcryptjs';
 import { queryExec, queryOne } from '@/lib/server/db';
 import { fail, ok, requireCap, validRoles, parsePermissions, permissionDefs } from '@/lib/server/auth';
 
+const MIN_PASSWORD = 10;
+
 function canManageRole(actor: any, targetRole: string) {
   if (actor?.role === 'super_admin') return true;
   return targetRole !== 'super_admin';
@@ -20,8 +22,34 @@ function normalizePermsInput(body: any, role: string) {
     const filtered = v.filter((k: any) => typeof k === 'string' && allowed.has(k));
     return JSON.stringify(filtered);
   }
-  if (typeof v === 'string') return v;
+  if (typeof v === 'string') {
+    // Jangan simpan string mentah: parse ulang agar hanya capability dikenal
+    // yang tersimpan (string tak dikenal jatuh ke default role di parsePermissions).
+    return JSON.stringify(Object.keys(parsePermissions(role, v)));
+  }
   return JSON.stringify([]);
+}
+
+// Capability efektif dari role + permissions tersimpan/terkirim.
+function effectiveCaps(role: string, permsJSON: string): Set<string> {
+  return new Set(Object.keys(parsePermissions(role, permsJSON)));
+}
+
+// Pemegang users.manage (non-super_admin) tidak boleh memberikan capability
+// yang tidak ia miliki sendiri. Untuk edit, yang dicek hanya capability yang
+// BARU ditambahkan, agar pemeliharaan akun lama tetap bisa jalan.
+function capsExceedActor(actor: any, granted: Set<string>, existing?: Set<string>): string[] {
+  if (actor?.role === 'super_admin') return [];
+  const own = actor?.permissions || {};
+  return [...granted].filter(k => !own[k] && !(existing && existing.has(k)));
+}
+
+async function verifyActorPassword(actor: any, supplied: any): Promise<Response | null> {
+  const actorRow = await queryOne('SELECT password FROM users WHERE id=?', [actor.id]);
+  if (!actorRow) return fail('Gagal memverifikasi password Anda.', 500);
+  const okPw = await bcrypt.compare(String(supplied || ''), String(actorRow.password || ''));
+  if (!okPw) return fail('Password Anda saat ini tidak sesuai. Perubahan role/permission dan reset password wajib konfirmasi password Anda.', 400);
+  return null;
 }
 
 export async function POST(req: NextRequest) {
@@ -37,7 +65,8 @@ export async function POST(req: NextRequest) {
 
   try {
     if (id) {
-      const old = await queryOne('SELECT username, role FROM users WHERE id=?', [id]);
+      if (id === (me as any).id) return fail('Tidak dapat mengubah akun sendiri lewat menu Pengguna. Gunakan halaman Profil untuk mengganti password Anda.', 403);
+      const old = await queryOne('SELECT username, role, permissions FROM users WHERE id=?', [id]);
       if (!old) return fail('User tidak ditemukan.', 404);
       const oldRole = String(old.role || '');
       if (!name || !username) return fail('Nama dan username wajib diisi.', 400);
@@ -48,17 +77,24 @@ export async function POST(req: NextRequest) {
       if (oldRole === 'super_admin' && role !== 'super_admin') {
         if (await superAdminCount() <= 1) return fail('Super Admin terakhir tidak dapat diturunkan.', 400);
       }
-      if (password && password.length < 6) return fail('Password minimal 6 karakter.', 400);
-      if (password) {
-        const actorRow = await queryOne('SELECT password FROM users WHERE id=?', [(me as any).id]);
-        if (!actorRow) return fail('Gagal memverifikasi password Anda.', 500);
-        const okPw = await bcrypt.compare(String(b.current_password || ''), String(actorRow.password || ''));
-        if (!okPw) return fail('Password Anda saat ini tidak sesuai.', 400);
+      if (password && password.length < MIN_PASSWORD) return fail(`Password minimal ${MIN_PASSWORD} karakter.`, 400);
+
+      const oldCaps = effectiveCaps(oldRole, String(old.permissions || ''));
+      const newCaps = effectiveCaps(role, permsJSON);
+      const capsChanged = oldCaps.size !== newCaps.size || [...newCaps].some(k => !oldCaps.has(k));
+      const sensitive = !!password || role !== oldRole || capsChanged;
+      if (sensitive) {
+        const denied = await verifyActorPassword(me, b.current_password);
+        if (denied) return denied;
       }
+      const exceeding = capsExceedActor(me, newCaps, oldCaps);
+      if (exceeding.length) return fail(`Anda tidak dapat memberikan capability yang tidak Anda miliki: ${exceeding.join(', ')}.`, 403);
+
       const exist = await queryOne('SELECT id FROM users WHERE username=? AND id<>?', [username, id]);
       if (exist) return fail('Username sudah digunakan.', 400);
       if (password) {
         const hash = await bcrypt.hash(password, 10);
+        // session_version naik: sesi lama target langsung dicabut.
         await queryExec("UPDATE users SET username=?,name=?,role=?,password=?,permissions=?,session_version=COALESCE(session_version,0)+1 WHERE id=?", [username, name, role, hash, permsJSON, id]);
       } else {
         await queryExec("UPDATE users SET username=?,name=?,role=?,permissions=? WHERE id=?", [username, name, role, permsJSON, id]);
@@ -68,9 +104,14 @@ export async function POST(req: NextRequest) {
 
     if (!name || !username || !password) return fail('Nama, username, dan password wajib diisi.', 400);
     if (username.length < 3) return fail('Username minimal 3 karakter.', 400);
-    if (password.length < 6) return fail('Password minimal 6 karakter.', 400);
+    if (password.length < MIN_PASSWORD) return fail(`Password minimal ${MIN_PASSWORD} karakter.`, 400);
     if (!role || !validRoles().has(role)) return fail('Role tidak valid.', 400);
     if (!canManageRole(me, role)) return fail('Hanya Super Admin yang dapat membuat akun Super Admin.', 403);
+    // Membuat akun = memberikan capability baru: wajib konfirmasi password aktor.
+    const denied = await verifyActorPassword(me, b.current_password);
+    if (denied) return denied;
+    const exceeding = capsExceedActor(me, effectiveCaps(role, permsJSON));
+    if (exceeding.length) return fail(`Anda tidak dapat memberikan capability yang tidak Anda miliki: ${exceeding.join(', ')}.`, 403);
     const exist = await queryOne('SELECT id FROM users WHERE username=?', [username]);
     if (exist) return fail('Username sudah digunakan.', 400);
     const hash = await bcrypt.hash(password, 10);
