@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { Link } from '@/lib/router';
 
 const BTN = "inline-flex min-h-11 min-w-11 items-center justify-center whitespace-nowrap rounded-md border px-3 text-sm font-medium bg-background hover:bg-accent disabled:pointer-events-none disabled:opacity-50 sm:h-8 sm:min-h-0 sm:min-w-0";

@@ -3,6 +3,7 @@ import { getSetting, isPg, queryOne, txRun } from '@/lib/server/db';
 import { fail, ok, requireCap } from '@/lib/server/auth';
 import { applyPppoeEnsure, enqueueSyncJob } from '@/lib/server/sync';
 import { cancelInvoiceWaQueue, sendInvoiceWhatsApp } from '@/lib/server/wa';
+import { nowJakarta } from '@/lib/server/time';
 
 export async function POST(req: NextRequest) {
   const me = await requireCap(req, 'invoices.pay');
@@ -40,9 +41,10 @@ export async function POST(req: NextRequest) {
         const inv = await tx.queryOne(`SELECT i.*,c.nama_pelanggan,c.whatsapp,c.pppoe_username,c.router_id,c.package_id FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE i.id=?${lock}`, [id]);
         if (!inv) return { notFound: true };
         if (['paid','lunas'].includes(String(inv.status))) return { alreadyPaid: true };
-        const upd = await tx.exec("UPDATE invoices SET status='paid',tanggal_lunas=datetime('now','localtime') WHERE id=? AND status NOT IN ('paid','lunas')", [id]);
+        const paidAt = nowJakarta();
+        const upd = await tx.exec("UPDATE invoices SET status='paid',tanggal_lunas=? WHERE id=? AND status NOT IN ('paid','lunas')", [paidAt, id]);
         if (upd.changes === 0) return { alreadyPaid: true };
-        await tx.exec("INSERT INTO payments (invoice_id,nominal_bayar,tanggal_bayar,diproses_oleh,keterangan,metode) VALUES (?,?,datetime('now','localtime'),?,'Pelunasan via admin',?)", [id, Number(inv.total_tagihan || 0), (me as any).id, method]);
+        await tx.exec("INSERT INTO payments (invoice_id,nominal_bayar,tanggal_bayar,diproses_oleh,keterangan,metode) VALUES (?,?,?,?, 'Pelunasan via admin',?)", [id, Number(inv.total_tagihan || 0), paidAt, (me as any).id, method]);
         const other = await tx.queryOne("SELECT COUNT(*) as c FROM invoices WHERE customer_id=? AND id<>? AND status NOT IN ('paid','lunas')", [inv.customer_id, id]);
         const otherUnpaid = Number(other?.c || 0);
         if (otherUnpaid === 0) await tx.exec('UPDATE customers SET status=? WHERE id=?', ['aktif', inv.customer_id]);
@@ -85,6 +87,11 @@ export async function POST(req: NextRequest) {
     const ensured = await applyPppoeEnsure(Number(invoice.customer_id));
     if (ensured.ok) {
       microMsg = ' PPPoE diaktifkan kembali di MikroTik.';
+      // Secret yang ternyata belum ada dibuat baru; password defaultnya
+      // sama dengan username PPPoE pelanggan (keputusan pemilik).
+      if (ensured.createdSecret) {
+        microMsg += ` Secret PPPoE baru dibuat; passwordnya sama dengan username (${invoice.pppoe_username}).`;
+      }
     } else {
       await enqueueSyncJob('pppoe_ensure', { customer_id: Number(invoice.customer_id) }, {
         customerId: Number(invoice.customer_id), routerId: Number(invoice.router_id),

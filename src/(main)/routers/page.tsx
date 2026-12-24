@@ -1,5 +1,4 @@
 "use client";
-// @ts-nocheck
 import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import RouterForm from './RouterForm';

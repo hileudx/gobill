@@ -1,5 +1,4 @@
 "use client";
-// @ts-nocheck
 import { apiFetch } from '@/lib/client/api';
 import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
 import { Pencil, Trash2, Wifi } from 'lucide-react';
@@ -19,7 +18,7 @@ export default function RouterActions({row}:any){
  <form onSubmit={async e=>{e.preventDefault(); if(await act('/api/routers',{...f,id:row.id})) setOpen(false);}} className="space-y-3">
  <div className="space-y-1.5"><Label htmlFor={"re-name"+row.id}>Lokasi / Site</Label><Input id={"re-name"+row.id} value={f.name} onChange={e=>set('name',e.target.value)} required/></div>
  <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><Label>IP Address</Label><Input value={f.ip} onChange={e=>set('ip',e.target.value)} required/></div><div className="space-y-1.5"><Label>Username API</Label><Input value={f.username} onChange={e=>set('username',e.target.value)} required/></div></div>
- <div className="grid gap-3 sm:grid-cols-3"><div className="space-y-1.5"><Label>Password (baru)</Label><Input type="password" value={f.password} onChange={e=>set('password',e.target.value)} placeholder="••••••"/></div><div className="space-y-1.5"><Label>Port API</Label><Input type="number" value={f.port} onChange={e=>set('port',e.target.value)}/></div><div className="space-y-1.5"><Label>Port Remote</Label><Input type="number" min="1024" max="65535" value={f.remote_port} onChange={e=>set('remote_port',e.target.value)}/></div></div>
+ <div className="grid gap-3 sm:grid-cols-3"><div className="space-y-1.5"><Label>Password (baru)</Label><Input type="password" value={f.password} onChange={e=>set('password',e.target.value)} placeholder="••••••"/></div><div className="space-y-1.5"><Label>Port API</Label><Input type="number" min="1" max="65535" value={f.port} onChange={e=>set('port',e.target.value)}/></div><div className="space-y-1.5"><Label>Port Remote</Label><Input type="number" min="1024" max="65535" value={f.remote_port} onChange={e=>set('remote_port',e.target.value)}/></div></div>
  <DialogFooter><Button type="button" variant="outline" onClick={()=>setOpen(false)}>Batal</Button><Button type="submit" disabled={busy}>Simpan</Button></DialogFooter></form></DialogContent></Dialog>
  <AlertDialog><AlertDialogTrigger asChild><Button size="icon-sm" variant="outline" title="Hapus" aria-label={`Hapus router ${row.lokasi_site||row.ip_address}`}><Trash2 className="h-4 w-4 text-destructive"/></Button></AlertDialogTrigger>
  <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Hapus router?</AlertDialogTitle><AlertDialogDescription>Router {row.lokasi_site||row.ip_address} akan dihapus permanen.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Batal</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={()=>act(`/api/routers/${row.id}`,null,'DELETE')}>Hapus</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>

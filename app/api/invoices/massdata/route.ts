@@ -1,8 +1,9 @@
 import { NextRequest } from 'next/server';
 import { getSetting, queryAll } from '@/lib/server/db';
 import { json, requireCap } from '@/lib/server/auth';
+import { monthJakarta } from '@/lib/server/time';
 
-function monthLocal() { return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7); }
+function monthLocal() { return monthJakarta(); }
 function validDate(s:string) { return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00`)); }
 export async function GET(req: NextRequest) {
   const u = await requireCap(req,'invoices.mass'); if (u instanceof Response) return u;

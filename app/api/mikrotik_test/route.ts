@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { queryExec, queryOne } from '@/lib/server/db';
 import { json, fail, requireCap } from '@/lib/server/auth';
 import { routerOS } from '@/lib/server/routeros';
+import { nowJakarta } from '@/lib/server/time';
 
 export async function POST(req: NextRequest) {
   const u = await requireCap(req, 'mikrotik.test');
@@ -17,6 +18,6 @@ export async function POST(req: NextRequest) {
   }
   client.disconnect();
   const status = connected ? 'online' : 'offline';
-  await queryExec("UPDATE routers SET status=?,last_check=datetime('now','localtime') WHERE id=?", [status, id]);
+  await queryExec("UPDATE routers SET status=?,last_check=? WHERE id=?", [status, nowJakarta(), id]);
   return json({ success: connected, message: connected ? `Konek ke ${row.ip_address} OK` : `Gagal konek ke ${row.ip_address}` });
 }

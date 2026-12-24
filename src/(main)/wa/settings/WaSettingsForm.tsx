@@ -1,5 +1,4 @@
 "use client";
-// @ts-nocheck
 import { apiFetch } from '@/lib/client/api';
 import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"; import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
@@ -14,11 +13,11 @@ export default function WaSettingsForm({cfg}:any){
  return (<div className="space-y-4">
  <Card><CardHeader><CardTitle>Konfigurasi Gateway</CardTitle></CardHeader><CardContent><form onSubmit={submit} className="space-y-4">
  <div className="space-y-1.5"><Label htmlFor="wa-enabled">Gateway WhatsApp Aktif</Label><div className="flex h-9 items-center"><Switch id="wa-enabled" aria-label="Gateway WhatsApp aktif" checked={f.wa_enabled} onCheckedChange={v=>set('wa_enabled',v)}/></div></div>
- <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><Label htmlFor="wa-url">Base URL GOWA</Label><Input id="wa-url" value={f.wa_api_url} onChange={e=>set('wa_api_url',e.target.value)} placeholder="http://127.0.0.1:3000"/></div><div className="space-y-1.5"><Label htmlFor="wa-token">Token / Basic Auth</Label><Input id="wa-token" value={f.wa_api_token} onChange={e=>set('wa_api_token',e.target.value)}/></div><div className="space-y-1.5"><Label htmlFor="wa-dev">Device ID</Label><Input id="wa-dev" value={f.wa_device_id} onChange={e=>set('wa_device_id',e.target.value)}/></div></div>
+ <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><Label htmlFor="wa-url">Base URL GOWA</Label><Input id="wa-url" value={f.wa_api_url} onChange={e=>set('wa_api_url',e.target.value)} placeholder="http://127.0.0.1:3000"/></div><div className="space-y-1.5"><Label htmlFor="wa-token">Token / Basic Auth</Label><Input id="wa-token" type="password" autoComplete="off" value={f.wa_api_token} onChange={e=>set('wa_api_token',e.target.value)} placeholder={cfg.has_token?'Token tersimpan — isi hanya bila ingin mengganti':'Isi token / basic auth GOWA'}/></div><div className="space-y-1.5"><Label htmlFor="wa-dev">Device ID</Label><Input id="wa-dev" value={f.wa_device_id} onChange={e=>set('wa_device_id',e.target.value)}/></div></div>
  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
- <div className="space-y-1.5"><Label htmlFor="wa-delay">Jeda antar pesan (detik)</Label><Input id="wa-delay" type="number" min="0" value={f.wa_delay_detik} onChange={e=>set('wa_delay_detik',e.target.value)}/></div>
- <div className="space-y-1.5"><Label htmlFor="wa-jit">Jitter (detik)</Label><Input id="wa-jit" type="number" min="0" value={f.wa_jitter_detik} onChange={e=>set('wa_jitter_detik',e.target.value)}/></div>
- <div className="space-y-1.5"><Label htmlFor="wa-max">Maks. per run</Label><Input id="wa-max" type="number" min="1" value={f.wa_max_per_run} onChange={e=>set('wa_max_per_run',e.target.value)}/></div>
+ <div className="space-y-1.5"><Label htmlFor="wa-delay">Jeda antar pesan (detik)</Label><Input id="wa-delay" type="number" min="0" max="3600" value={f.wa_delay_detik} onChange={e=>set('wa_delay_detik',e.target.value)}/></div>
+ <div className="space-y-1.5"><Label htmlFor="wa-jit">Jitter (detik)</Label><Input id="wa-jit" type="number" min="0" max="3600" value={f.wa_jitter_detik} onChange={e=>set('wa_jitter_detik',e.target.value)}/></div>
+ <div className="space-y-1.5"><Label htmlFor="wa-max">Maks. per run</Label><Input id="wa-max" type="number" min="1" max="500" value={f.wa_max_per_run} onChange={e=>set('wa_max_per_run',e.target.value)}/></div>
  <div className="space-y-1.5"><Label htmlFor="wa-base">Public Base URL</Label><Input id="wa-base" value={f.wa_public_base} onChange={e=>set('wa_public_base',e.target.value)} placeholder="https://domain-anda"/></div>
  <div className="space-y-1.5"><Label htmlFor="wa-mulai">Jam Mulai Kirim</Label><Input id="wa-mulai" type="time" value={f.wa_jam_mulai} onChange={e=>set('wa_jam_mulai',e.target.value)}/></div>
  <div className="space-y-1.5"><Label htmlFor="wa-selesai">Jam Selesai Kirim</Label><Input id="wa-selesai" type="time" value={f.wa_jam_selesai} onChange={e=>set('wa_jam_selesai',e.target.value)}/></div>

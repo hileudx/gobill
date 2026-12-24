@@ -1,5 +1,4 @@
 "use client";
-// @ts-nocheck
 import * as React from 'react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/client/api';

@@ -8,6 +8,7 @@ import { fail, hasCapability, json, ok, requireUser } from '@/lib/server/auth';
 import { applyPppoeEnsure, applyPppoeMigrate, enqueueSyncJob, encryptSyncPassword } from '@/lib/server/sync';
 import { enqueueWa, renderWa, waTemplate } from '@/lib/server/wa';
 import { customerFilter } from '@/lib/server/customer-filter';
+import { nowJakarta, pppoeUsernameJakarta } from '@/lib/server/time';
 
 export const runtime = 'nodejs';
 const MAX_PHOTO = 5 * 1024 * 1024;
@@ -72,7 +73,13 @@ export async function GET(req: NextRequest) {
   const totalPages = Math.max(1, Math.ceil(total / perPage));
   page = Math.min(page, totalPages);
   const rows = await queryAll("SELECT c.*, p.nama_paket as package_name, p.harga as package_price, r.lokasi_site as router_name, (SELECT COUNT(*) FROM sync_jobs sj WHERE sj.customer_id=c.id AND sj.status IN ('pending','failed')) as sync_pending FROM customers c LEFT JOIN packages p ON p.id=c.package_id LEFT JOIN routers r ON r.id=c.router_id" + whereSql + ' ORDER BY c.id DESC LIMIT ? OFFSET ?', [...params, perPage, (page - 1) * perPage]);
-  const routers = await queryAll('SELECT id,lokasi_site,ip_address,status FROM routers ORDER BY lokasi_site ASC,id DESC');
+  // Hanya id + label lokasi: IP/status router tidak dikirim ke pemegang
+  // customers.view. Label kosong diganti fallback server (bukan IP).
+  const routerRows = await queryAll('SELECT id,lokasi_site FROM routers ORDER BY lokasi_site ASC,id DESC');
+  const routers = routerRows.map((r: any) => ({ id: r.id, lokasi_site: String(r.lokasi_site || '').trim() || `Router #${r.id}` }));
+  for (const row of rows) {
+    if (row.router_id && !String(row.router_name || '').trim()) row.router_name = `Router #${row.router_id}`;
+  }
   const packages = await queryAll("SELECT * FROM packages WHERE COALESCE(tipe,'pppoe') <> 'hotspot' ORDER BY nama_paket ASC");
   return json({ success:true, rows, total, page, perPage, routers, packages });
 }
@@ -96,13 +103,32 @@ export async function POST(req: NextRequest) {
   let status = String(m.status || 'aktif');
   if (status !== 'aktif' && status !== 'isolir') status = 'aktif';
   let pppoe = String(m.username_pppoe || m.pppoe_username || '').trim();
-  const passwordPppoe = String(m.password_pppoe || '');
+  let passwordPppoe = String(m.password_pppoe || '');
   if (!name || !packageId) return fail('Nama dan paket wajib diisi.', 400);
+  if (!Number.isInteger(packageId) || packageId <= 0) return fail('Paket tidak valid.', 400);
+  if (routerId && (!Number.isInteger(routerId) || routerId <= 0)) return fail('Router tidak valid.', 400);
   try {
+    // Paket/router harus benar ada (dan paket bukan paket hotspot):
+    // sebelumnya ID asal lolos dan pelanggan tersimpan menggantung.
+    const pkg = await queryOne('SELECT id, tipe FROM packages WHERE id=?', [packageId]);
+    if (!pkg) return fail('Paket tidak ditemukan.', 400);
+    if (String(pkg.tipe || 'pppoe') === 'hotspot') return fail('Paket yang dipilih adalah paket hotspot, bukan paket PPPoE pelanggan.', 400);
+    if (routerId) {
+      const routerRow = await queryOne('SELECT id FROM routers WHERE id=?', [routerId]);
+      if (!routerRow) return fail('Router tidak ditemukan.', 400);
+    }
     if (pppoe) {
       const existing = await queryOne('SELECT id FROM customers WHERE pppoe_username=?' + (id ? ' AND id<>?' : ''), id ? [pppoe,id] : [pppoe]);
       if (existing) return fail('Username PPPoE sudah dipakai pelanggan lain.', 400);
-    } else if (!id) pppoe = Date.now().toString();
+    } else if (!id) {
+      // Username otomatis format YYYYMMDDHHMMSS (keputusan pemilik);
+      // geser per detik bila detik yang sama sudah dipakai pelanggan lain.
+      for (let offset = 0; ; offset += 1000) {
+        pppoe = pppoeUsernameJakarta(offset);
+        const clash = await queryOne('SELECT id FROM customers WHERE lower(pppoe_username)=lower(?)', [pppoe]);
+        if (!clash) break;
+      }
+    }
     const owner = await waOwner(phone, id);
     if (owner) return fail(`Nomor WhatsApp sudah terdaftar atas nama ${owner}.`, 400);
 
@@ -115,7 +141,7 @@ export async function POST(req: NextRequest) {
       if (!old) return fail('Pelanggan tidak ditemukan.', 404);
       // Username kosong pada edit tidak boleh tersimpan (secret lama jadi
       // yatim): pertahankan username lama, atau buat baru bila memang kosong.
-      if (!pppoe) pppoe = String(old.pppoe_username || '').trim() || Date.now().toString();
+      if (!pppoe) pppoe = String(old.pppoe_username || '').trim() || pppoeUsernameJakarta();
       if (photoUrl) {
         await queryExec('UPDATE customers SET nama_pelanggan=?,alamat=?,whatsapp=?,router_id=?,package_id=?,status=?,pppoe_username=?,foto_rumah=? WHERE id=?', [name,address,phone,routerId || null,packageId,status,pppoe,photoUrl,id]);
       } else {
@@ -137,14 +163,32 @@ export async function POST(req: NextRequest) {
           .catch(e => console.error('[customers edit] enqueue sync gagal', e));
         microMsg += ' Dijadwalkan sinkronisasi ulang otomatis; lihat menu Cron.';
       }
+      // Secret baru yang dibuat saat edit: password default sama dengan
+      // username (keputusan pemilik), kecuali operator memberi password.
+      if (migrated.createdSecret && !passwordPppoe) {
+        microMsg += ` Secret PPPoE baru dibuat; passwordnya sama dengan username (${pppoe}).`;
+      }
       return ok('Pelanggan berhasil diubah.' + microMsg);
     }
 
-    const saved = await queryExec("INSERT INTO customers (nama_pelanggan,alamat,whatsapp,pppoe_username,router_id,package_id,status,status_koneksi,foto_rumah) VALUES (?,?,?,?,?,?,'aktif','offline',?)", [name,address,phone,pppoe,routerId || null,packageId,photoUrl || null]);
+    // Keputusan pemilik (2026-12-24): password PPPoE pelanggan baru yang
+    // dibuat otomatis SAMA dengan username-nya (username otomatis format
+    // YYYYMMDDHHMMSS; username manual pun password defaultnya mengikuti
+    // username itu). Password eksplisit yang berbeda tetap dihormati.
+    // Kosong/sama-username diteruskan kosong agar secret lama yang sudah
+    // ada di MikroTik passwordnya tidak ditimpa.
+    const defaultPw = !passwordPppoe || passwordPppoe === pppoe;
+    if (defaultPw) passwordPppoe = '';
+    const saved = await queryExec("INSERT INTO customers (nama_pelanggan,alamat,whatsapp,pppoe_username,router_id,package_id,status,status_koneksi,foto_rumah,created_at) VALUES (?,?,?,?,?,?,'aktif','offline',?,?)", [name,address,phone,pppoe,routerId || null,packageId,photoUrl || null,nowJakarta()]);
     let microMsg = '';
     if (routerId) {
       const ensured = await applyPppoeEnsure(saved.lastInsertId, passwordPppoe);
       microMsg = ' ' + ensured.message;
+      if (ensured.ok && ensured.createdSecret && defaultPw) {
+        microMsg += ` Password PPPoE sama dengan username (${pppoe}).`;
+      } else if (ensured.ok && !ensured.createdSecret && defaultPw) {
+        microMsg += ' Secret PPPoE sudah ada di MikroTik; password lamanya tidak diubah.';
+      }
       if (!ensured.ok) {
         await enqueueSyncJob('pppoe_ensure', {
           customer_id: saved.lastInsertId,
@@ -152,7 +196,12 @@ export async function POST(req: NextRequest) {
         }, { customerId: saved.lastInsertId, routerId, dedupKey: `pppoe_ensure:${saved.lastInsertId}` })
           .catch(e => console.error('[customers create] enqueue sync gagal', e));
         microMsg += ' Dijadwalkan sinkronisasi ulang otomatis; lihat menu Cron.';
+        if (defaultPw) {
+          microMsg += ` Password PPPoE yang akan dipasang sama dengan username (${pppoe}).`;
+        }
       }
+    } else {
+      microMsg = ` Secret PPPoE belum dibuat (router belum dipilih); saat secret pertama kali dibuat, passwordnya sama dengan username (${pppoe}).`;
     }
     let waInfo = '';
     if ((await getSetting('wa_enabled','0')) === '1' && normalizePhone(phone)) {
@@ -167,7 +216,11 @@ export async function POST(req: NextRequest) {
     }
     return json({ success:true, message:`Pelanggan ditambahkan (PPPoE: ${pppoe})${microMsg}${waInfo}`, id:saved.lastInsertId, customer_id:saved.lastInsertId });
   } catch (e: any) {
+    // Index unik pppoe_username (pagar konkuren di samping cek di atas).
+    if (/unique|duplicate/i.test(String(e?.message || e))) {
+      return fail('Username PPPoE sudah dipakai pelanggan lain.', 400);
+    }
     console.error('customers POST error', e);
-    return fail('Gagal simpan pelanggan: ' + (e?.message || e), 500);
+    return fail('Gagal simpan pelanggan.', 500);
   }
 }

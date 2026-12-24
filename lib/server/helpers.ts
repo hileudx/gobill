@@ -1,3 +1,5 @@
+import { nowJakarta } from './time';
+
 export function toInt(v: any, def = 0) {
   const n = Number(v);
   return Number.isFinite(n) ? Math.trunc(n) : def;
@@ -18,8 +20,8 @@ export function isPgMode() {
   return !!(process.env.SUPABASE_DB_URL || process.env.DATABASE_URL) && process.env.GOBILL_FORCE_SQLITE !== '1' && !process.env.TURSO_DATABASE_URL;
 }
 
+// Nama lama dipertahankan untuk pemanggil yang ada; nilainya kini selalu
+// Asia/Jakarta (zona bisnis), bukan localtime server. Lihat lib/server/time.ts.
 export function nowLocalString() {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return nowJakarta();
 }

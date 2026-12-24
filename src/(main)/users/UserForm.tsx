@@ -1,5 +1,4 @@
 "use client";
-// @ts-nocheck
 import { apiFetch } from '@/lib/client/api';
 import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
 import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
@@ -38,7 +37,7 @@ export default function UserForm({onSuccess,onCancel}:any){
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('remote.customer')} onChange={e=>togglePerm('remote.customer', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Remote pelanggan (PPPoE)</span></label>
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('pppoe.view')} onChange={e=>togglePerm('pppoe.view', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Lihat daftar secret PPPoE</span></label>
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('topologi.view')} onChange={e=>togglePerm('topologi.view', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Lihat topologi ODP</span></label>
-        <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('topologi.manage')} onChange={e=>togglePerm('topologi.manage', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Ubah topologi ODP</span></label>
+        <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('topologi.manage')} onChange={e=>togglePerm('topologi.manage', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Tambah/ubah/hapus ODP (topologi)</span></label>
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('olt.view')} onChange={e=>togglePerm('olt.view', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Lihat daftar OLT</span></label>
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('olt.manage')} onChange={e=>togglePerm('olt.manage', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Tambah/ubah/hapus OLT</span></label>
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('unmanaged.view')} onChange={e=>togglePerm('unmanaged.view', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Lihat unmanaged device</span></label>
@@ -56,7 +55,7 @@ export default function UserForm({onSuccess,onCancel}:any){
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('wa.resend')} onChange={e=>togglePerm('wa.resend', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Kirim ulang pesan WA gagal</span></label>
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('wa.queue')} onChange={e=>togglePerm('wa.queue', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Proses antrean WA</span></label>
         <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('cron.view')} onChange={e=>togglePerm('cron.view', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Lihat cron/scheduler</span></label>
-        <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('cron.run')} onChange={e=>togglePerm('cron.run', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Jalankan cron manual</span></label>
+        <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm"><input type="checkbox" checked={(f.permissions||[]).includes('cron.run')} onChange={e=>togglePerm('cron.run', e.target.checked)} className="h-4 w-4 accent-primary" /><span>Jalankan & atur cron</span></label>
       </div></div>
 </fieldset>
 </div>

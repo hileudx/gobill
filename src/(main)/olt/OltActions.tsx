@@ -1,5 +1,4 @@
 "use client";
-// @ts-nocheck
 import { apiFetch } from '@/lib/client/api';
 import * as React from 'react'; import { toast } from 'sonner';
 import { Pencil, Trash2, ExternalLink } from 'lucide-react';
@@ -12,7 +11,7 @@ export default function OltActions({row}:any){
   const [f,setF]=React.useState({nama:row.nama_olt||'',lokasi:row.lokasi||'',url:row.url_remote||''});
   const set=(k:string,v:string)=>setF((s:any)=>({...s,[k]:v}));
   async function act(url:string,body:any,method='POST'){ setBusy(true); try{ const r=await apiFetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return false;} toast.success(d.message||'OK'); refreshPage(); return true; }catch{toast.error('Gagal');return false;} finally{setBusy(false);} }
-  function remote(){ if(!row.url_remote){ toast.error('URL remote belum diisi.'); return; } window.open(row.url_remote,'_blank','noopener'); }
+  function remote(){ if(!row.url_remote){ toast.error('URL remote belum diisi.'); return; } let u; try{ u=new URL(row.url_remote); }catch{ toast.error('URL remote tidak valid.'); return; } if(u.protocol!=='http:'&&u.protocol!=='https:'){ toast.error('URL remote harus http/https.'); return; } window.open(u.href,'_blank','noopener,noreferrer'); }
   return (<div className="flex items-center justify-end gap-1">
     <Button size="sm" variant="outline" onClick={remote} title="Remote OLT"><ExternalLink className="h-4 w-4"/>Remote</Button>
     <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button size="icon-sm" variant="outline" title="Ubah" aria-label={`Ubah OLT ${row.nama_olt}`}><Pencil className="h-4 w-4"/></Button></DialogTrigger>

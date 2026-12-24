@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { isIP } from 'node:net';
 import { queryExec, queryOne } from '@/lib/server/db';
 import { encryptPassword, fail, ok, requireCap } from '@/lib/server/auth';
 import { DEFAULT_REMOTE_PORT, remotePortError } from '@/lib/server/remote';
@@ -12,8 +13,18 @@ export async function POST(req: NextRequest) {
   const ip = String(b.ip_address || b.ip || '').trim();
   const user = String(b.api_username || b.username || '').trim();
   const pass = String(b.api_password || b.password || '');
-  const apiPort = Number(b.api_port || b.port || 8728);
   if (!lokasi || !ip || !user) return fail('Lokasi, IP, dan username wajib diisi.', 400);
+  // Host router: IP (v4/v6) atau hostname valid saja — tanpa skema,
+  // port, path, atau userinfo yang bisa mengacaukan koneksi API.
+  const hostnameOk = ip.length <= 253 && ip.split('.').every(label =>
+    /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(label));
+  // Bentuk numerik murni (mis. 999.1.1.1) yang bukan IP valid ditolak,
+  // tidak lolos sebagai "hostname".
+  if (!isIP(ip) && (!hostnameOk || /^[0-9.]+$/.test(ip))) return fail('IP/hostname router tidak valid.', 400);
+  const rawApiPort = b.api_port ?? b.port;
+  const apiPort = (rawApiPort === undefined || rawApiPort === null || rawApiPort === '') ? 8728 : Number(rawApiPort);
+  if (!Number.isInteger(apiPort) || apiPort < 1 || apiPort > 65535)
+    return fail('Port API harus angka 1-65535.', 400);
   // Port remote: default 18080 untuk router baru. Router lama yang
   // portnya tidak diubah tidak divalidasi ulang (edit field lain
   // tidak terkunci), tetapi begitu port diubah nilainya harus aman;

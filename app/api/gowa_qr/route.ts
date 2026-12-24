@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSetting } from '@/lib/server/db';
-import { fail, json, requireCap } from '@/lib/server/auth';
+import { fail, json, requireCap, sanitizeOperatorMessage } from '@/lib/server/auth';
 import { gowaQrLogin, gowaStatus } from '@/lib/server/wa';
 
 export async function GET(req: NextRequest) {
@@ -25,10 +25,10 @@ export async function GET(req: NextRequest) {
       const res = await fetch(qrUrl,{headers,signal:AbortSignal.timeout(20000)});
       if (!res.ok) return fail(`Gagal ambil gambar QR (HTTP ${res.status})`,502);
       return new NextResponse(await res.arrayBuffer(),{headers:{'Content-Type':res.headers.get('content-type') || 'image/png','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
-    } catch(e:any) { return fail(`Gagal ambil gambar QR: ${e?.message || e}`,502); }
+    } catch(e:any) { console.error('[gowa_qr image]', e); return fail('Gagal ambil gambar QR.',502); }
   }
   const result = await gowaQrLogin();
-  if (!result.ok) return fail(result.message || 'Gagal membuat QR.',502);
+  if (!result.ok) return fail(sanitizeOperatorMessage(result.message || 'Gagal membuat QR.'),502);
   const device = await getSetting('wa_device_id','');
   if (result.already_logged_in) return json({success:true,mode:'gowa',device_id:device || null,already_logged_in:true,message:'Sudah terhubung (sudah login). QR tidak diperlukan.'});
   const qrLink = String(result.qr_link || '');

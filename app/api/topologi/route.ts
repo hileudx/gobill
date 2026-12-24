@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { queryExec } from '@/lib/server/db';
-import { fail, ok, requireCap } from '@/lib/server/auth';
+import { fail, ok, requireCap, serverError } from '@/lib/server/auth';
+import { nowJakarta } from '@/lib/server/time';
 
 export async function POST(req: NextRequest) {
   const u = await requireCap(req,'topologi.manage'); if (u instanceof Response) return u;
@@ -8,7 +9,14 @@ export async function POST(req: NextRequest) {
   const action = String(b.action || '');
   const id = Number(b.id || 0);
   if (action === 'delete') {
-    await queryExec('DELETE FROM odp WHERE id=?',[id]);
+    if (!Number.isInteger(id) || id <= 0) return fail('ID tidak valid.',400);
+    try {
+      // Tidak ada tabel yang mereferensikan odp; cek changes agar ID tak
+      // ada menghasilkan 404, bukan sukses palsu.
+      const res = await queryExec('DELETE FROM odp WHERE id=?',[id]);
+      if (!res.changes) return fail('ODP tidak ditemukan.',404);
+    }
+    catch(e:any) { return serverError('[topologi delete]', e, 'Gagal menghapus ODP.'); }
     return ok('ODP dihapus.');
   }
   const name = String(b.nama_odp || '').trim();
@@ -22,10 +30,11 @@ export async function POST(req: NextRequest) {
   }
   try {
     if (action === 'edit' && id) {
-      await queryExec('UPDATE odp SET nama_odp=?,koordinat=?,latitude=?,longitude=? WHERE id=?',[name,coord,lat,lng,id]);
+      const res = await queryExec('UPDATE odp SET nama_odp=?,koordinat=?,latitude=?,longitude=? WHERE id=?',[name,coord,lat,lng,id]);
+      if (!res.changes) return fail('ODP tidak ditemukan.',404);
       return ok(`ODP '${name}' diperbarui.`);
     }
-    await queryExec('INSERT INTO odp (nama_odp,koordinat,latitude,longitude) VALUES (?,?,?,?)',[name,coord,lat,lng]);
+    await queryExec('INSERT INTO odp (nama_odp,koordinat,latitude,longitude,created_at) VALUES (?,?,?,?,?)',[name,coord,lat,lng,nowJakarta()]);
     return ok(`ODP '${name}' ditambahkan.`);
-  } catch(e:any) { return fail(`Gagal menyimpan ODP: ${e?.message || e}`,500); }
+  } catch(e:any) { return serverError('[topologi save]', e, 'Gagal menyimpan ODP.'); }
 }

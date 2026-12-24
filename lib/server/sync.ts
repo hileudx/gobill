@@ -11,7 +11,13 @@ import { decryptRouter, encryptPassword } from './auth';
 // dihapus hanya yang tercatat untuk pelanggan/voucher itu (username dari DB
 // atau snapshot payload saat edit/hapus), tidak pernah menyapu secret asing.
 
-export type SyncResult = { ok: boolean; message: string };
+export type SyncResult = {
+  ok: boolean; message: string;
+  // Diisi applyPppoeEnsure bila secret PPPoE baru dibuat di MikroTik:
+  // appliedPassword adalah password yang benar-benar terpasang (diberikan
+  // operator, atau default sama dengan username).
+  createdSecret?: boolean; appliedPassword?: string;
+};
 
 const nowIso = () => new Date().toISOString();
 const MAX_ATTEMPTS = 8;
@@ -123,7 +129,15 @@ async function killActive(client: RouterOSClient, path: string, username: string
 // Terapkan keadaan pelanggan di DB ke MikroTik: secret ada (buat bila belum),
 // profile sesuai paket, password diterapkan bila diberikan, disabled sesuai
 // status (isolir = disabled + sesi aktif diputus).
-export async function applyPppoeEnsure(customerId: number, passwordPlain = ''): Promise<SyncResult> {
+// Keputusan pemilik (2026-12-24): password PPPoE yang baru dibuat SAMA
+// dengan username-nya (username otomatis format YYYYMMDDHHMMSS), kecuali
+// operator memberikan password eksplisit. Secret yang sudah ada (mis.
+// adopsi sesi belum terdaftar / pelanggan lama) password lamanya TIDAK
+// ditimpa bila tidak ada password eksplisit.
+export async function applyPppoeEnsure(
+  customerId: number,
+  passwordPlain = '',
+): Promise<SyncResult> {
   const customer = await queryOne('SELECT * FROM customers WHERE id=?', [customerId]);
   if (!customer) return { ok: true, message: 'Pelanggan sudah tidak ada; tidak ada yang disinkronkan.' };
   const username = String(customer.pppoe_username || '').trim();
@@ -140,10 +154,13 @@ export async function applyPppoeEnsure(customerId: number, passwordPlain = ''): 
     const { client } = await connectRouter(routerId);
     try {
       const secret = await findByName(client, '/ppp/secret', username);
+      let createdSecret = false;
+      let appliedPassword: string | undefined;
       if (!secret?.['.id']) {
+        appliedPassword = passwordPlain || username;
         const params: Record<string, string> = {
           name: username, service: 'pppoe', profile,
-          password: passwordPlain || username,
+          password: appliedPassword,
           comment: String(customer.nama_pelanggan || ''),
           disabled: disabled ? 'yes' : 'no',
         };
@@ -151,11 +168,15 @@ export async function applyPppoeEnsure(customerId: number, passwordPlain = ''): 
           ['name', 'service', 'profile', 'password', 'comment', 'disabled']);
         const err = rosTrap(out);
         if (err) return { ok: false, message: `Gagal buat secret PPPoE: ${err}` };
+        createdSecret = true;
       } else {
         const args = ['/ppp/secret/set', `=.id=${secret['.id']}`,
           `=profile=${profile}`, `=disabled=${disabled ? 'yes' : 'no'}`,
           `=comment=${String(customer.nama_pelanggan || '')}`];
-        if (passwordPlain) args.push(`=password=${passwordPlain}`);
+        if (passwordPlain) {
+          args.push(`=password=${passwordPlain}`);
+          appliedPassword = passwordPlain;
+        }
         const out = await client.talk(args);
         const err = rosTrap(out);
         if (err) return { ok: false, message: `Gagal update secret PPPoE: ${err}` };
@@ -163,6 +184,8 @@ export async function applyPppoeEnsure(customerId: number, passwordPlain = ''): 
       if (disabled) await killActive(client, '/ppp/active', username);
       return {
         ok: true,
+        createdSecret,
+        appliedPassword,
         message: disabled
           ? 'Secret PPPoE didisable dan sesi aktif diputus di MikroTik.'
           : 'Secret PPPoE aktif di MikroTik (profile sesuai paket).',
@@ -218,7 +241,7 @@ export async function applyPppoeMigrate(
   if (samePlace || !oldUsername || !oldRouterId) return ensured;
   const removed = await applyPppoeRemove(oldRouterId, oldUsername);
   return removed.ok
-    ? { ok: true, message: `${ensured.message} ${removed.message}` }
+    ? { ok: true, createdSecret: ensured.createdSecret, appliedPassword: ensured.appliedPassword, message: `${ensured.message} ${removed.message}` }
     : { ok: false, message: `${ensured.message} Tetapi: ${removed.message}` };
 }
 

@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { queryExec } from '@/lib/server/db';
-import { clearSessionCookie, fail, getSessionFromRequest, ok } from '@/lib/server/auth';
+import { checkSameOrigin, clearSessionCookie, fail, getSessionFromRequest, ok } from '@/lib/server/auth';
 
 async function doLogout(req: NextRequest) {
   try {
@@ -13,13 +13,6 @@ async function doLogout(req: NextRequest) {
         return fail('Gagal logout. Silakan coba lagi.', 500);
       }
     }
-    const accept = req.headers.get('accept') || '';
-    if (req.method === 'GET' || accept.includes('text/html')) {
-      const { NextResponse } = await import('next/server');
-      const res = NextResponse.redirect(new URL('/login', req.url), 302);
-      clearSessionCookie(res);
-      return res;
-    }
     const res = ok('Logout berhasil.');
     clearSessionCookie(res);
     return res;
@@ -29,5 +22,10 @@ async function doLogout(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) { return doLogout(req); }
-export async function GET(req: NextRequest) { return doLogout(req); }
+// Logout hanya POST (UI sudah POST): GET logout bisa dipicu lintas
+// situs lewat <img> dan mencabut sesi korban.
+export async function POST(req: NextRequest) {
+  const originError = checkSameOrigin(req);
+  if (originError) return originError;
+  return doLogout(req);
+}

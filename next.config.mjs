@@ -9,6 +9,21 @@ const nextConfig = {
   serverExternalPackages: ['@libsql/client', 'pg', 'bcryptjs', 'sharp'],
   eslint: { ignoreDuringBuilds: true },
   typescript: { ignoreBuildErrors: false },
+  // Header keamanan global (S7). CSP sengaja konservatif: hanya membatasi
+  // framing/base/object/form, tanpa script-src ketat agar tidak memecah
+  // Next.js. Tanpa HSTS: deployment bisa di belakang HTTP lokal/tunnel.
+  async headers() {
+    return [{
+      source: '/:path*',
+      headers: [
+        { key: 'X-Frame-Options', value: 'DENY' },
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'Referrer-Policy', value: 'same-origin' },
+        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
+        { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'" },
+      ],
+    }];
+  },
   // URL lama WhatsApp -> halaman bertab /wa?tab=... (query lain, mis.
   // filter/pagination log, dipertahankan Next).
   async redirects() {
