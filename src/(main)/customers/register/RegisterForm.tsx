@@ -11,9 +11,12 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
-export default function RegisterForm({ packages, routers }: any){
+export default function RegisterForm({ packages, routers, prefillPppoe, prefillRouterId }: any){
   const router = useRouter();
-  const [form, setForm] = React.useState({ name:'', address:'', phone:'', username_pppoe:'', router_id:'', package_id:'' });
+  // Prefill username PPPoE + router asal (dari PPPoE Belum Terdaftar);
+  // router hanya dipilih bila ID-nya benar ada di daftar router.
+  const validPrefillRouter = prefillRouterId && (routers||[]).some((r:any)=>String(r.id)===String(prefillRouterId)) ? String(prefillRouterId) : '';
+  const [form, setForm] = React.useState({ name:'', address:'', phone:'', username_pppoe: prefillPppoe||'', router_id: validPrefillRouter, package_id:'' });
   const [secrets, setSecrets] = React.useState<any[]>([]);
   const [loadingSecrets, setLoadingSecrets] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -51,6 +54,7 @@ export default function RegisterForm({ packages, routers }: any){
       <CardHeader><CardTitle>Form Registrasi</CardTitle><CardDescription>WA aktivasi otomatis diantrekan bila gateway aktif.</CardDescription></CardHeader>
       <CardContent>
         <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+          {prefillPppoe?<p className="rounded-md border bg-muted/50 px-3 py-2 text-sm sm:col-span-2">Mendaftarkan sesi PPPoE <span className="font-mono font-medium">{prefillPppoe}</span>{validPrefillRouter?' dari router asal sesi tersebut':''} — lengkapi nama &amp; paket, lalu simpan.</p>:null}
           <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="r-name">Nama Pelanggan *</Label><Input id="r-name" value={form.name} onChange={e=>set('name',e.target.value)} required /></div>
           <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="r-address">Alamat</Label><Input id="r-address" value={form.address} onChange={e=>set('address',e.target.value)} /></div>
           <div className="space-y-1.5"><Label htmlFor="r-phone">WhatsApp</Label><Input id="r-phone" value={form.phone} onChange={e=>set('phone',e.target.value)} placeholder="08xxxxxxxxxx" /></div>

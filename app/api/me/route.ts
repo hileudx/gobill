@@ -26,6 +26,10 @@ export async function GET(req: NextRequest) {
     user: { id: u.id, username: u.username, name: u.name, role: u.role },
     permissions: perms,
     permissionDefs: permissionDefs(),
-    invoiceCounts: { berjalan: await countInv(berjalanWhere), nunggak: await countInv(nunggakWhere) },
+    // Badge tagihan hanya untuk yang berhak melihat tagihan (sidebar pun
+    // menyembunyikan menunya); user lain menerima null.
+    invoiceCounts: hasCapability(u, 'invoices.view')
+      ? { berjalan: await countInv(berjalanWhere), nunggak: await countInv(nunggakWhere) }
+      : null,
   });
 }

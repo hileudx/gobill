@@ -18,6 +18,7 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
   const [fotoBaru, setFotoBaru] = React.useState<File | null>(null);
   const [fotoPreview, setFotoPreview] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+  const [confirmIsolir, setConfirmIsolir] = React.useState(false);
   const fotoInputRef = React.useRef<HTMLInputElement | null>(null);
   const set = (k: string, v: string) => setForm((f: any) => ({ ...f, [k]: v }));
   function resetForm() {
@@ -40,8 +41,15 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
   }
   const fotoTampil = fotoPreview || row.foto_rumah || '';
 
-  async function save(e: any) {
+  // Mengisolir pelanggan yang sebelumnya aktif wajib dikonfirmasi dulu:
+  // dialog menyebut nama pelanggan dan akibat koneksinya diputus.
+  function onSubmit(e: any) {
     e.preventDefault();
+    if (form.status === 'isolir' && row.status !== 'isolir') { setConfirmIsolir(true); return; }
+    void save();
+  }
+
+  async function save() {
     setBusy(true);
     try {
       if (fotoBaru) {
@@ -65,6 +73,7 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
         toast.success(data.message || 'Pelanggan berhasil diubah.');
       }
       refreshPage();
+      setConfirmIsolir(false);
       setOpen(false);
     } catch {
       toast.error('Gagal menghubungi server');
@@ -85,7 +94,7 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
           <DialogTitle>Edit Pelanggan — {row.nama_pelanggan}</DialogTitle>
           <DialogDescription>Ubah data pelanggan, koneksi, paket, dan foto rumah.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={save} className="space-y-4">
+        <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-1.5"><Label htmlFor="ce-name">Nama</Label><Input id="ce-name" value={form.name} onChange={e => set('name', e.target.value)} required /></div>
           <div className="space-y-1.5"><Label htmlFor="ce-address">Alamat</Label><Input id="ce-address" value={form.address} onChange={e => set('address', e.target.value)} /></div>
           <div className="space-y-1.5"><Label htmlFor="ce-phone">WhatsApp</Label><Input id="ce-phone" value={form.phone} onChange={e => set('phone', e.target.value)} /></div>
@@ -106,6 +115,24 @@ export default function CustomerEditForm({ row, routers, packages }: any) {
             <Button type="submit" disabled={busy}>{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Simpan Perubahan</Button>
           </DialogFooter>
         </form>
+        <Dialog open={confirmIsolir} onOpenChange={(o: boolean) => { if (!busy) setConfirmIsolir(o); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Isolir Pelanggan?</DialogTitle>
+              <DialogDescription>
+                Pelanggan <b>{row.nama_pelanggan}</b> akan diisolir: secret PPPoE-nya dinonaktifkan di MikroTik
+                dan koneksi internetnya diputus sampai statusnya diaktifkan kembali. Perubahan lain pada form ini
+                juga ikut disimpan.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirmIsolir(false)}>Batal</Button>
+              <Button type="button" variant="destructive" disabled={busy} onClick={() => void save()}>
+                {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Ya, Isolir {row.nama_pelanggan}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </DialogContent>
     </Dialog>
   );

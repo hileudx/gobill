@@ -110,7 +110,16 @@ export async function gowaQrLogin() {
 }
 
 export async function queueReminder(days: number, period: string) {
-  const rows = await queryAll("SELECT i.id,i.nomor_tagihan,i.total_tagihan,i.batas_bayar,i.periode_bulan,c.id AS cid,c.nama_pelanggan AS cname,c.whatsapp FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE i.status NOT IN ('paid','lunas') AND date(i.batas_bayar)=date('now','localtime',? ) ORDER BY c.nama_pelanggan", [`+${days} day`]);
+  // Tanggal target Asia/Jakarta — HARUS sama dengan pratinjau
+  // /api/reminder/data, bukan localtime server (bisa UTC), supaya yang
+  // diantrekan persis yang terlihat operator. Rentang string tanggal
+  // berlaku untuk SQLite maupun Postgres.
+  const todayJakarta = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  const target = new Date(todayJakarta + 'T00:00:00Z');
+  target.setUTCDate(target.getUTCDate() + days);
+  const targetStr = target.toISOString().slice(0, 10);
+  const next = new Date(target); next.setUTCDate(next.getUTCDate() + 1);
+  const rows = await queryAll("SELECT i.id,i.nomor_tagihan,i.total_tagihan,i.batas_bayar,i.periode_bulan,c.id AS cid,c.nama_pelanggan AS cname,c.whatsapp FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE i.status NOT IN ('paid','lunas') AND i.batas_bayar >= ? AND i.batas_bayar < ? ORDER BY c.nama_pelanggan", [targetStr, next.toISOString().slice(0, 10)]);
   let queued=0, dup=0, noWa=0;
   for (const row of rows) {
     if (period && String(row.periode_bulan) !== period) continue;
@@ -152,6 +161,26 @@ export async function sendInvoiceWhatsApp(invoice:any,admin:string,forcePaid=fal
   let template=await getSetting(templateKey,''); if(!template)template=waDefaultTemplate(templateKey);
   const message=await renderWa(template,vars);
   return sendWa(Number(invoice.customer_id || 0),kind,phone,message);
+}
+
+/**
+ * Antrekan WA tagihan (belum lunas) ke wa_queue — jalur yang sama dengan
+ * tagihan massal/reminder. Gateway nonaktif tidak membatalkan antrean;
+ * pesan terkirim oleh proses antrean setelah WA diaktifkan.
+ * Mengembalikan status agar pemanggil bisa melaporkan antre/lewat/gagal.
+ */
+export async function queueInvoiceWhatsApp(invoice:any): Promise<{status:'antre'|'lewat'|'gagal', alasan?:string, phone?:string}> {
+  const phone=normalizeWaPhone(String(invoice.whatsapp || ''));
+  if(!phone) return {status:'lewat',alasan:'nomor WA kosong/tidak valid'};
+  const dup=await queryOne("SELECT id FROM wa_queue WHERE status='pending' AND customer_id=? AND pesan LIKE ? LIMIT 1",[invoice.customer_id,`%${invoice.nomor_tagihan}%`]);
+  if(dup) return {status:'lewat',alasan:'sudah ada di antrean WA',phone};
+  let template=await getSetting('wa_tpl_tagihan',''); if(!template) template=waDefaultTemplate('wa_tpl_tagihan');
+  const amount='Rp '+new Intl.NumberFormat('id-ID').format(Number(invoice.total_tagihan || 0));
+  const message=await renderWa(template,{nama:invoice.nama_pelanggan,periode:invoice.periode_bulan,nominal:amount,nomor:invoice.nomor_tagihan,jatuh_tempo:invoice.batas_bayar});
+  try{
+    await queryExec("INSERT INTO wa_queue (customer_id,tipe,target,pesan,status) VALUES (?,?,?,?, 'pending')",[invoice.customer_id,'tagihan',phone,message]);
+    return {status:'antre',phone};
+  }catch(e:any){ return {status:'gagal',alasan:e?.message||'gagal menulis antrean',phone}; }
 }
 
 let queueBusy = false;

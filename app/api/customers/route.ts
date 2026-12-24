@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { queryAll, queryExec, queryOne, getSetting } from '@/lib/server/db';
 import { fail, hasCapability, json, ok, requireUser } from '@/lib/server/auth';
 import { routerOS, rosTrap } from '@/lib/server/routeros';
+import { customerFilter } from '@/lib/server/customer-filter';
 
 export const runtime = 'nodejs';
 const MAX_PHOTO = 5 * 1024 * 1024;
@@ -93,19 +94,7 @@ export async function GET(req: NextRequest) {
   if (u instanceof Response) return u;
   if (!hasCapability(u, 'customers.view')) return fail('Akses ditolak.', 403);
   const url = new URL(req.url);
-  const status = url.searchParams.get('status') || '';
-  const koneksi = url.searchParams.get('koneksi') || '';
-  const kata = (url.searchParams.get('q') || '').trim();
-  const where: string[] = [];
-  const params: any[] = [];
-  if (status === 'aktif' || status === 'isolir') { where.push('c.status = ?'); params.push(status); }
-  if (koneksi === 'online' || koneksi === 'offline') { where.push('c.status_koneksi = ?'); params.push(koneksi); }
-  if (kata) {
-    const like = '%' + kata.replace(/[\\%_]/g, '\\$&') + '%';
-    where.push("(c.nama_pelanggan ILIKE ? ESCAPE '\\' OR c.pppoe_username ILIKE ? ESCAPE '\\' OR c.whatsapp ILIKE ? ESCAPE '\\' OR c.alamat ILIKE ? ESCAPE '\\')");
-    params.push(like, like, like, like);
-  }
-  const whereSql = where.length ? ' WHERE ' + where.join(' AND ') : '';
+  const { whereSql, params } = customerFilter(url.searchParams);
   const perPage = 25;
   let page = Math.max(1, Number(url.searchParams.get('page') || 1));
   const count = await queryOne('SELECT COUNT(*) as c FROM customers c' + whereSql, params);
