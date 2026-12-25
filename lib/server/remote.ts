@@ -46,6 +46,10 @@ export type RemoteLock = {
   // perangkat TIDAK diteruskan ke browser (bisa menimpa cookie GoBill
   // di origin yang sama); cookie modem hanya dikirim balik ke modem.
   cookies: Map<string, string>;
+  // Storage JS modem (local/session) per lock, disinkronkan shim
+  // lewat endpoint khusus bertoken; dokumen sandbox opaque-origin
+  // tidak punya storage asli dan aksesnya melempar SecurityError.
+  storage: { local: Map<string, string>; session: Map<string, string> };
   router?: any; remotePort?: number; natEnabled: boolean;
   timer?: ReturnType<typeof setTimeout>;
   closePromise?: Promise<boolean>;
@@ -133,7 +137,7 @@ function closeLock(routerId: number, lock: RemoteLock): Promise<boolean> {
   lock.closePromise = (async () => {
     if (locks.get(routerId) === lock) locks.delete(routerId);
     if (lock.timer) clearTimeout(lock.timer);
-    lock.cookies.clear();
+    lock.cookies.clear(); lock.storage.local.clear(); lock.storage.session.clear();
     if (lock.natEnabled && lock.router) return tryDisableNat(lock.router);
     return true;
   })();
@@ -192,7 +196,7 @@ export async function startRemote(routerId: number, username: string, targetIP: 
     user: user.username, username, targetIP, proxyHost: '', proxyPort: 0,
     since: now, expiresAt: now + LOCK_TTL_MS, hardDeadline: now + LOCK_MAX_MS,
     state: 'starting', token: crypto.randomBytes(24).toString('base64url'),
-    cookies: new Map(), natEnabled: false,
+    cookies: new Map(), storage: { local: new Map(), session: new Map() }, natEnabled: false,
   };
   // Reservasi lock SEBELUM await pertama: menutup race dua start
   // bersamaan yang sama-sama lolos cek lock.
@@ -252,7 +256,7 @@ export async function startRemote(routerId: number, username: string, targetIP: 
     // release di tengah start sebelum NAT aktif).
     if (locks.get(routerId) === lock) locks.delete(routerId);
     if (lock.timer) clearTimeout(lock.timer);
-    lock.cookies.clear();
+    lock.cookies.clear(); lock.storage.local.clear(); lock.storage.session.clear();
     if (lock.natEnabled && lock.router) await tryDisableNat(lock.router);
     throw e;
   }
@@ -411,7 +415,7 @@ function rewriteLocation(location: string, prefix: string, hosts: Set<string>) {
 // tanpa token (403) atau ke IP LAN ONT (tidak terjangkau) dan halaman
 // tampil blank. Shim tidak menyentuh cookie/storage GoBill; dokumen
 // tetap sandbox opaque-origin.
-function proxyShim(prefix: string, hosts: string[]) {
+function proxyShim(prefix: string, hosts: string[], seedCookies: [string, string][], seedStorage: { local: [string, string][]; session: [string, string][] }) {
   return `<script>(function(){var P=${JSON.stringify(prefix)},H=${JSON.stringify(hosts)};
 function rw(u){try{if(typeof u!=='string'||!u)return u;
 if(u.charAt(0)==='/'&&u.charAt(1)!=='/')return u.indexOf(P+'/')===0||u===P?u:P+u;
@@ -420,6 +424,68 @@ var host=m[1].toLowerCase(),name=host.split(':')[0];
 var priv=/^(10\\.|127\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2\\d|3[01])\\.)/.test(name)||name==='localhost';
 if(priv||H.indexOf(host)>=0||H.indexOf(name)>=0)return P+(m[2]&&m[2].charAt(0)==='/'?m[2]:'/'+(m[2]||''));
 return u;}catch(e){return u;}}
+var rawFetch=window.fetch;
+function sync(path,obj){try{var body=JSON.stringify(obj);
+if(navigator.sendBeacon&&navigator.sendBeacon(P+path,new Blob([body],{type:'text/plain'})))return;
+if(rawFetch)rawFetch(P+path,{method:'POST',mode:'no-cors',headers:{'content-type':'text/plain'},body:body,keepalive:true}).catch(function(){});}catch(e){}}
+// --- document.cookie in-memory, di-seed dari cookie jar server ---
+// Dokumen sandbox opaque-origin: cookie asli tidak ada dan
+// Set-Cookie modem sengaja tidak diteruskan ke browser. Script ONT
+// (ZTE start.ghtml dkk) yang memeriksa document.cookie setelah
+// login akan melihat kosong lalu blank/redirect. Seed ini hanya
+// cookie modem sesi ini, bukan cookie GoBill.
+var jar={};${JSON.stringify(seedCookies)}.forEach(function(kv){jar[kv[0]]=kv[1];});
+function cookieString(){var out=[];for(var k in jar)out.push(k+'='+jar[k]);return out.join('; ');}
+function setCookie(v,remote){try{var parts=String(v).split(';'),pair=parts[0],eq=pair.indexOf('=');
+if(eq<=0)return;var name=pair.slice(0,eq).trim(),val=pair.slice(eq+1).trim(),exp=0;
+for(var i=1;i<parts.length;i++){var a=parts[i].split('='),ak=a[0].trim().toLowerCase(),av=(a[1]||'').trim();
+if(ak==='max-age')exp=Date.now()+Number(av)*1000;
+if(ak==='expires'){var t=Date.parse(av);if(t)exp=t;}}
+if(!val||(exp&&exp<=Date.now()))delete jar[name];else jar[name]=val;
+if(!remote)sync('/__gobill_cookie__',{name:name,value:val,expires:exp});
+broadcast({t:'cookie',name:name,value:val,expires:exp});}catch(e){}}
+try{Object.defineProperty(document,'cookie',{configurable:true,get:cookieString,set:function(v){setCookie(v,false);}});}catch(e){}
+// --- localStorage/sessionStorage in-memory per sesi ---
+function makeStorage(area,seed){var map={};seed.forEach(function(kv){map[kv[0]]=kv[1];});
+var st={getItem:function(k){k=String(k);return k in map?map[k]:null;},
+setItem:function(k,v){k=String(k);v=String(v);map[k]=v;st[k]=v;
+sync('/__gobill_storage__',{area:area,key:k,value:v});
+broadcast({t:'storage',area:area,key:k,value:v});},
+removeItem:function(k){k=String(k);delete map[k];delete st[k];
+sync('/__gobill_storage__',{area:area,key:k,value:null});
+broadcast({t:'storage',area:area,key:k,value:null});},
+clear:function(){for(var k in map){delete map[k];delete st[k];}
+sync('/__gobill_storage__',{area:area,key:null,value:null});
+broadcast({t:'storage',area:area,key:null,value:null});},
+key:function(i){var ks=Object.keys(map);return i<ks.length?ks[i]:null;},
+_apply:function(k,v){if(k===null){for(var x in map){delete map[x];delete st[x];}}
+else if(v===null){delete map[k];delete st[k];}else{map[k]=v;st[k]=v;}}};
+Object.defineProperty(st,'length',{get:function(){return Object.keys(map).length;}});
+for(var k in map)st[k]=map[k];return st;}
+var storages={local:makeStorage('local',${JSON.stringify(seedStorage.local)}),
+session:makeStorage('session',${JSON.stringify(seedStorage.session)})};
+[['localStorage','local'],['sessionStorage','session']].forEach(function(pair){
+var ok=false;try{void window[pair[0]];ok=true;}catch(e){}
+if(!ok){try{Object.defineProperty(window,pair[0],{configurable:true,value:storages[pair[1]]});}catch(e){}
+try{if(window[pair[0]]!==storages[pair[1]]&&window.Window)Object.defineProperty(Window.prototype,pair[0],{configurable:true,get:function(){return storages[pair[1]];}});}catch(e){}}});
+// Sinkron antar-frame (tiap frame dokumen opaque sendiri-sendiri):
+// perubahan cookie/storage disiarkan via postMessage lewat top.
+var relaying=false;
+function broadcast(msg){if(relaying)return;try{msg.__gobillProxy=1;
+if(window.top&&window.top!==window)window.top.postMessage(msg,'*');
+else for(var i=0;i<window.frames.length;i++)try{window.frames[i].postMessage(msg,'*');}catch(e){}}catch(e){}}
+try{window.addEventListener('message',function(ev){var d=ev.data;
+if(!d||!d.__gobillProxy)return;relaying=true;try{
+if(d.t==='cookie')setCookie(d.name+'='+d.value+(d.expires?'; expires='+new Date(d.expires).toUTCString():''),true);
+if(d.t==='storage'&&storages[d.area])storages[d.area]._apply(d.key,d.value);
+if(window.top===window)for(var i=0;i<window.frames.length;i++)
+try{if(ev.source!==window.frames[i])window.frames[i].postMessage(d,'*');}catch(e){}
+}catch(e){}relaying=false;});}catch(e){}
+// Akses lain yang melempar di opaque-origin: jadikan no-op aman.
+try{Object.defineProperty(document,'domain',{configurable:true,get:function(){return '';},set:function(){}});}catch(e){}
+try{['pushState','replaceState'].forEach(function(k){var orig=history[k];
+history[k]=function(){try{return orig.apply(history,arguments);}catch(e){}};});}catch(e){}
+try{void window.indexedDB;}catch(e){try{Object.defineProperty(window,'indexedDB',{configurable:true,value:undefined});}catch(e2){}}
 try{var of=window.fetch;if(of)window.fetch=function(i,o){try{if(typeof i==='string')i=rw(i);else if(i&&i.url)i=new Request(rw(i.url),i);}catch(e){}return of.call(this,i,o);};}catch(e){}
 try{var xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){try{u=rw(u);}catch(e){}return xo.apply(this,[m,u].concat([].slice.call(arguments,2)));};}catch(e){}
 try{var wo=window.open;window.open=function(u){try{u=rw(u);}catch(e){}return wo.apply(this,[u].concat([].slice.call(arguments,1)));};}catch(e){}
@@ -429,10 +495,13 @@ try{var sa=Element.prototype.setAttribute;Element.prototype.setAttribute=functio
 try{[['HTMLImageElement','src'],['HTMLScriptElement','src'],['HTMLIFrameElement','src'],['HTMLFrameElement','src'],['HTMLLinkElement','href'],['HTMLAnchorElement','href'],['HTMLFormElement','action'],['HTMLInputElement','src'],['HTMLSourceElement','src'],['HTMLEmbedElement','src']].forEach(function(pair){var C=window[pair[0]];if(!C)return;var d=Object.getOwnPropertyDescriptor(C.prototype,pair[1]);if(d&&d.set&&d.configurable){Object.defineProperty(C.prototype,pair[1],{get:d.get,set:function(v){d.set.call(this,rw(v));},configurable:true,enumerable:d.enumerable});}});}catch(e){}
 })();</script>`;
 }
-function injectShim(html: string, prefix: string, hosts: string[]) {
-  const shim = proxyShim(prefix, hosts);
+function injectShim(html: string, prefix: string, hosts: string[], lock: RemoteLock) {
+  const shim = proxyShim(prefix, hosts, [...lock.cookies], {
+    local: [...lock.storage.local], session: [...lock.storage.session],
+  });
   if (/<head\b[^>]*>/i.test(html)) return html.replace(/<head\b[^>]*>/i, m => m + shim);
   if (/<html\b[^>]*>/i.test(html)) return html.replace(/<html\b[^>]*>/i, m => m + shim);
+  if (/<frameset\b[^>]*>/i.test(html)) return html.replace(/<frameset\b[^>]*>/i, m => shim + m);
   return shim + html;
 }
 // Modem kerap mengirim content-type kosong/aneh (octet-stream,
@@ -440,7 +509,7 @@ function injectShim(html: string, prefix: string, hosts: string[]) {
 // diblokir nosniff. Tebak dari ekstensi path bila tipe generik.
 const EXT_TYPES: Record<string, string> = {
   html: 'text/html', htm: 'text/html', asp: 'text/html', aspx: 'text/html',
-  php: 'text/html', jsp: 'text/html', shtml: 'text/html',
+  php: 'text/html', jsp: 'text/html', shtml: 'text/html', ghtml: 'text/html',
   css: 'text/css', js: 'text/javascript', mjs: 'text/javascript',
   json: 'application/json', xml: 'application/xml', txt: 'text/plain',
   gif: 'image/gif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
@@ -501,6 +570,37 @@ export async function proxyRemote(routerId: number, user: SessionUser | null, re
     return new Response(null, { status: 204, headers });
   }
   extendLock(routerId, active);
+  // Endpoint sinkron shim: cookie/storage yang ditulis JS modem
+  // disimpan per lock di server (dokumen sandbox tidak punya cookie/
+  // storage asli). Hanya sesudah otorisasi token/user di atas, body
+  // dibatasi kecil, tidak diteruskan ke modem, dan mati bersama lock.
+  if (request.method === 'POST' && (targetPath === '/__gobill_cookie__' || targetPath === '/__gobill_storage__')) {
+    const syncHeaders = new Headers({ 'cache-control': 'no-store' });
+    if (opaqueOrigin) { syncHeaders.set('access-control-allow-origin', 'null'); syncHeaders.set('vary', 'Origin'); }
+    try {
+      const raw = await request.text();
+      if (raw.length > 16384) return new Response(null, { status: 413, headers: syncHeaders });
+      const data = JSON.parse(raw || '{}');
+      if (targetPath === '/__gobill_cookie__') {
+        const name = String(data.name || ''), value = String(data.value ?? '');
+        if (/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name) && value.length <= 4096) {
+          if (!value || (Number(data.expires) > 0 && Number(data.expires) <= Date.now())) active.cookies.delete(name);
+          else if (active.cookies.has(name) || active.cookies.size < 50) active.cookies.set(name, value);
+        }
+      } else {
+        const area = data.area === 'session' ? active.storage.session : data.area === 'local' ? active.storage.local : null;
+        if (area) {
+          if (data.key === null || data.key === undefined) area.clear();
+          else {
+            const key = String(data.key).slice(0, 256);
+            if (data.value === null || data.value === undefined) area.delete(key);
+            else if (area.has(key) || area.size < 100) area.set(key, String(data.value).slice(0, 4096));
+          }
+        }
+      }
+    } catch { /* body rusak: abaikan, jangan gagalkan halaman modem */ }
+    return new Response(null, { status: 204, headers: syncHeaders });
+  }
   const host = active.proxyHost || active.targetIP, port = active.proxyPort || 80;
   const hostHeader = port === 80 ? host : `${host}:${port}`;
   const hosts = new Set<string>([active.targetIP, `${active.targetIP}:80`]);
@@ -564,7 +664,7 @@ export async function proxyRemote(routerId: number, user: SessionUser | null, re
             try { text = new TextDecoder(charset).decode(payload); }
             catch { text = payload.toString('utf8'); }
             text = rewriteBody(text, prefix, [...hosts]);
-            if (isHtml) text = injectShim(text, prefix, [...hosts]);
+            if (isHtml) text = injectShim(text, prefix, [...hosts], active);
             payload = Buffer.from(text, 'utf8');
             responseHeaders.set('content-type', `${contentType}; charset=utf-8`);
           } else if (contentType && contentType !== declaredType.split(';')[0].trim().toLowerCase()) {
