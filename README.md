@@ -95,9 +95,6 @@ TURSO_AUTH_TOKEN=<token>
 # ADMIN_USERNAME=admin
 # ADMIN_PASSWORD=...        # wajib min 12 karakter
 
-# IP server sebagaimana terlihat MikroTik, untuk src-address rule NAT
-# remote modem (opsional, sangat disarankan):
-# GOBILL_SERVER_IP=10.0.0.5
 ```
 
 ## Batasan deployment (single-instance)
@@ -117,13 +114,19 @@ multi-instance, dan tetap anggap itu di luar dukungan resmi.
 
 ## Remote modem pelanggan
 
-Remote dibuka lewat proxy GoBill (bukan URL langsung ke router). Sesi
-berlaku 5 menit dan diperpanjang saat aktif, maksimal 30 menit. Bila
-server tidak bisa menjangkau modem langsung, rule dst-nat
-`BILLING-REMOTE` diaktifkan hanya selama sesi — dibatasi
-`src-address` ke `GOBILL_SERVER_IP` bila env itu diset — lalu
-dimatikan saat **Selesai Remote**, saat sesi kedaluwarsa, dan disapu
-saat server start (orphan akibat restart). Port remote default
+Remote dibuka langsung ke MikroTik terdaftar, tanpa proxy: tombol
+Remote memasang rule dst-nat `BILLING-REMOTE`
+(`remote_port` -> IP pelanggan:80) lalu membuka
+`http://<ip_address router>:<remote_port>/` di browser operator.
+Sesi berlaku 5 menit (klik Remote lagi untuk memperpanjang),
+maksimal 30 menit. Rule NAT tidak dibatasi `src-address` — yang
+membuka URL adalah browser operator — jadi selama sesi aktif port
+itu terbuka ke modem pelanggan bagi siapa pun yang tahu alamatnya;
+klik **Selesai Remote** begitu beres. Rule dimatikan saat Selesai
+Remote, saat sesi kedaluwarsa, dan disapu saat server start (orphan
+akibat restart). Syaratnya `ip_address` router harus terjangkau dari
+browser operator; IP MikroTik privat tidak akan kebuka dari luar
+jaringan itu. Port remote default
 **18080**; port <1024 dan port layanan dikenal (22, 8291, 8728,
 7547, dll) ditolak. Router lama berport berbahaya tetap bisa diedit
 field lain, tetapi remote-nya ditolak sampai portnya diganti.

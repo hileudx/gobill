@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
       // Pesan operator yang bisa ditindaklanjuti dipertahankan (IP/host
       // disaring); error tak dikenal generik, detail di log server.
       const msg = String(e?.message || '');
-      if (/^(Router tidak ditemukan|Port remote|Gagal (baca|hapus|buat|matikan) rule|Gagal konek ke MikroTik|IP pelanggan kosong|Sesi remote dibatalkan|Timeout|Koneksi MikroTik|MikroTik tidak terhubung|Respons MikroTik|GOBILL_SERVER_IP)/.test(msg))
+      if (/^(Router tidak ditemukan|Port remote|Gagal (baca|hapus|buat|matikan) rule|Gagal konek ke MikroTik|IP pelanggan kosong|Sesi remote dibatalkan|Timeout|Koneksi MikroTik|MikroTik tidak terhubung|Respons MikroTik)/.test(msg))
         return json({success:false,message:sanitizeOperatorMessage(msg)});
       return serverError('[remote_customer start]', e, 'Gagal membuka remote.');
     }
