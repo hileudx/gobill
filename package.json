@@ -12,7 +12,7 @@
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "check:endpoints": "node scripts/check-ui-endpoints.mjs",
-    "test": "node scripts/test-pay-invoice-race.mjs && node scripts/test-routeros-trap.mjs && node scripts/test-wa-render-dedupe.mjs && node scripts/test-auth-security.mjs && node scripts/test-time-jakarta.mjs && node scripts/test-validation-s4.mjs && node scripts/test-db-init-s5.mjs"
+    "test": "node scripts/test-pay-invoice-race.mjs && node scripts/test-routeros-trap.mjs && node scripts/test-wa-render-dedupe.mjs && node scripts/test-auth-security.mjs && node scripts/test-time-jakarta.mjs && node scripts/test-validation-s4.mjs && node scripts/test-db-init-s5.mjs && node scripts/test-remote-proxy.mjs"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
