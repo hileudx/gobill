@@ -353,25 +353,117 @@ function decompress(raw: Buffer, encoding: string): Buffer | null {
   return null;
 }
 function escapeRegExp(s: string) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+// ONT sering me-redirect / menaut ke IP LAN-nya sendiri (192.168.1.1,
+// 10.0.0.1, dst) yang tidak terjangkau browser operator: URL absolut
+// ke IP privat mana pun dianggap menunjuk modem ini dan ditulis ulang
+// ke prefix proxy. URL publik (mis. tautan vendor) dibiarkan.
+function isPrivateHost(hostname: string) {
+  const m = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return hostname === 'localhost';
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
+const URL_ATTRS = 'src|href|action|background|poster|data|longdesc|dynsrc|lowsrc|code|codebase|usemap|profile|manifest|xmlns:xlink';
 function rewriteBody(text: string, prefix: string, hosts: string[]) {
   let out = text
-    .replace(/="\//g, `="${prefix}/`)
-    .replace(/='\//g, `='${prefix}/`)
-    .replace(/url\(\s*(['"]?)\//gi, `url($1${prefix}/`)
-    .replace(/(\burl\s*=\s*['"]?)\//gi, `$1${prefix}/`);
+    // Atribut URL berkutip maupun tanpa kutip, path absolut -> prefix.
+    // (?!/) menjaga protocol-relative //cdn... tetap utuh.
+    .replace(new RegExp(`(\\b(?:${URL_ATTRS})\\s*=\\s*["'])\\/(?!/)`, 'gi'), `$1${prefix}/`)
+    .replace(new RegExp(`(\\b(?:${URL_ATTRS})\\s*=\\s*)\\/(?!/)(?=[^\\s>"'])`, 'gi'), `$1${prefix}/`)
+    // srcset: tiap kandidat "url descriptor" dipisah koma.
+    .replace(/(\bsrcset\s*=\s*["'])([^"']*)/gi, (_m, head, value) =>
+      head + value.replace(/(^|,\s*)\/(?!\/)/g, `$1${prefix}/`))
+    // <base href="/"> modem akan mengacaukan resolusi relatif: ganti.
+    .replace(/(<base\b[^>]*\bhref\s*=\s*["'])[^"']*/gi, `$1${prefix}/`)
+    .replace(/url\(\s*(['"]?)\/(?!\/)/gi, `url($1${prefix}/`)
+    .replace(/(\burl\s*=\s*['"]?)\/(?!\/)/gi, `$1${prefix}/`)
+    // Meta refresh content="0;url=/login.asp" tertangani pola url= di atas.
+    // String path absolut di JS inline/eksternal pada konteks yang
+    // jelas-jelas navigasi/request (bukan semua string '/...').
+    // Guard (?!api/remote_proxy/) mencegah rewrite dobel bila pola
+    // atribut di atas sudah menangani string yang sama (mis. .href=).
+    .replace(/(\b(?:location(?:\.href)?|window\.location(?:\.href)?|top\.location(?:\.href)?|parent\.location(?:\.href)?|self\.location(?:\.href)?)\s*=\s*['"])\/(?!\/)(?!api\/remote_proxy\/)/g, `$1${prefix}/`)
+    .replace(/(\b(?:location\.(?:assign|replace)|window\.open|fetch|importScripts)\s*\(\s*['"])\/(?!\/)(?!api\/remote_proxy\/)/g, `$1${prefix}/`)
+    .replace(/(\.(?:src|href|action)\s*=\s*['"])\/(?!\/)(?!api\/remote_proxy\/)/g, `$1${prefix}/`)
+    .replace(/(\burl\s*:\s*['"])\/(?!\/)(?!api\/remote_proxy\/)/g, `$1${prefix}/`);
   for (const host of hosts)
     out = out.replace(new RegExp(`https?://${escapeRegExp(host)}(?=/|["'\\s<>]|$)`, 'gi'), prefix);
+  // URL absolut ke IP privat lain (IP LAN ONT) -> prefix.
+  out = out.replace(/https?:\/\/(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?=\/|["'\s<>]|$)/gi,
+    (m, ip) => (isPrivateHost(ip) ? prefix : m));
   return out;
 }
 function rewriteLocation(location: string, prefix: string, hosts: Set<string>) {
   if (location === prefix || location.startsWith(`${prefix}/`)) return location;
-  if (location.startsWith('/')) return prefix + location;
+  if (location.startsWith('/') && !location.startsWith('//')) return prefix + location;
   try {
     const u = new URL(location);
     const hostPort = u.port ? `${u.hostname}:${u.port}` : u.hostname;
-    if (hosts.has(hostPort) || hosts.has(u.hostname)) return prefix + u.pathname + u.search + u.hash;
+    if (hosts.has(hostPort) || hosts.has(u.hostname) || isPrivateHost(u.hostname))
+      return prefix + u.pathname + u.search + u.hash;
   } catch { /* relatif / tidak valid: biarkan, resolve terhadap URL proxy */ }
   return location;
+}
+// Shim yang disuntikkan paling awal di dokumen modem: menulis ulang
+// URL absolut (path /... atau IP privat) yang dibangun JS saat runtime
+// (fetch/XHR/window.open/sendBeacon/setAttribute/properti src-href)
+// ke prefix token. Tanpa shim, request itu lari ke origin GoBill
+// tanpa token (403) atau ke IP LAN ONT (tidak terjangkau) dan halaman
+// tampil blank. Shim tidak menyentuh cookie/storage GoBill; dokumen
+// tetap sandbox opaque-origin.
+function proxyShim(prefix: string, hosts: string[]) {
+  return `<script>(function(){var P=${JSON.stringify(prefix)},H=${JSON.stringify(hosts)};
+function rw(u){try{if(typeof u!=='string'||!u)return u;
+if(u.charAt(0)==='/'&&u.charAt(1)!=='/')return u.indexOf(P+'/')===0||u===P?u:P+u;
+var m=u.match(/^https?:\\/\\/([^\\/?#]+)([\\/?#].*)?$/i);if(!m)return u;
+var host=m[1].toLowerCase(),name=host.split(':')[0];
+var priv=/^(10\\.|127\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2\\d|3[01])\\.)/.test(name)||name==='localhost';
+if(priv||H.indexOf(host)>=0||H.indexOf(name)>=0)return P+(m[2]&&m[2].charAt(0)==='/'?m[2]:'/'+(m[2]||''));
+return u;}catch(e){return u;}}
+try{var of=window.fetch;if(of)window.fetch=function(i,o){try{if(typeof i==='string')i=rw(i);else if(i&&i.url)i=new Request(rw(i.url),i);}catch(e){}return of.call(this,i,o);};}catch(e){}
+try{var xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){try{u=rw(u);}catch(e){}return xo.apply(this,[m,u].concat([].slice.call(arguments,2)));};}catch(e){}
+try{var wo=window.open;window.open=function(u){try{u=rw(u);}catch(e){}return wo.apply(this,[u].concat([].slice.call(arguments,1)));};}catch(e){}
+try{if(navigator.sendBeacon){var sb=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=function(u,d){return sb(rw(u),d);};}}catch(e){}
+try{['assign','replace'].forEach(function(k){var orig=window.location[k];if(orig)window.location[k]=function(u){return orig.call(window.location,rw(u));};});}catch(e){}
+try{var sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){try{if(/^(src|href|action|background|poster|data)$/i.test(n))v=rw(v);}catch(e){}return sa.call(this,n,v);};}catch(e){}
+try{[['HTMLImageElement','src'],['HTMLScriptElement','src'],['HTMLIFrameElement','src'],['HTMLFrameElement','src'],['HTMLLinkElement','href'],['HTMLAnchorElement','href'],['HTMLFormElement','action'],['HTMLInputElement','src'],['HTMLSourceElement','src'],['HTMLEmbedElement','src']].forEach(function(pair){var C=window[pair[0]];if(!C)return;var d=Object.getOwnPropertyDescriptor(C.prototype,pair[1]);if(d&&d.set&&d.configurable){Object.defineProperty(C.prototype,pair[1],{get:d.get,set:function(v){d.set.call(this,rw(v));},configurable:true,enumerable:d.enumerable});}});}catch(e){}
+})();</script>`;
+}
+function injectShim(html: string, prefix: string, hosts: string[]) {
+  const shim = proxyShim(prefix, hosts);
+  if (/<head\b[^>]*>/i.test(html)) return html.replace(/<head\b[^>]*>/i, m => m + shim);
+  if (/<html\b[^>]*>/i.test(html)) return html.replace(/<html\b[^>]*>/i, m => m + shim);
+  return shim + html;
+}
+// Modem kerap mengirim content-type kosong/aneh (octet-stream,
+// text/plain untuk .js/.css, tanpa tipe untuk gambar) yang lalu
+// diblokir nosniff. Tebak dari ekstensi path bila tipe generik.
+const EXT_TYPES: Record<string, string> = {
+  html: 'text/html', htm: 'text/html', asp: 'text/html', aspx: 'text/html',
+  php: 'text/html', jsp: 'text/html', shtml: 'text/html',
+  css: 'text/css', js: 'text/javascript', mjs: 'text/javascript',
+  json: 'application/json', xml: 'application/xml', txt: 'text/plain',
+  gif: 'image/gif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+  ico: 'image/x-icon', svg: 'image/svg+xml', bmp: 'image/bmp', webp: 'image/webp',
+  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf',
+};
+function inferContentType(declared: string, targetPath: string, payload: Buffer) {
+  const base = declared.split(';')[0].trim().toLowerCase();
+  const ext = (targetPath.split('?')[0].match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase();
+  const byExt = EXT_TYPES[ext];
+  const generic = !base || base === 'application/octet-stream' || base === 'binary/octet-stream'
+    || base === 'application/x-unknown' || base === 'text/plain' && byExt && byExt !== 'text/plain'
+    || base === 'text/html' && byExt && !byExt.startsWith('text/html');
+  if (generic && byExt) return byExt;
+  if (!base) {
+    const head = payload.subarray(0, 512).toString('latin1').trimStart().toLowerCase();
+    if (head.startsWith('<!doctype html') || head.startsWith('<html') || head.startsWith('<frameset') || head.startsWith('<head') || head.startsWith('<body'))
+      return 'text/html';
+    if (payload.subarray(0, 4).toString('latin1') === 'GIF8') return 'image/gif';
+    if (payload[0] === 0x89 && payload[1] === 0x50) return 'image/png';
+    if (payload[0] === 0xff && payload[1] === 0xd8) return 'image/jpeg';
+  }
+  return base;
 }
 
 export async function proxyRemote(routerId: number, user: SessionUser | null, request: Request, path: string) {
@@ -458,10 +550,26 @@ export async function proxyRemote(routerId: number, user: SessionUser | null, re
             const decoded = decompress(payload, encoding);
             if (decoded) { payload = decoded; responseHeaders.delete('content-encoding'); }
           }
-          const contentType = String(incoming.headers['content-type'] || '');
-          if ((contentType.includes('text/html') || contentType.includes('application/xhtml+xml') || contentType.includes('text/css'))
-            && !responseHeaders.has('content-encoding'))
-            payload = Buffer.from(rewriteBody(payload.toString('utf8'), prefix, [...hosts]));
+          const declaredType = String(incoming.headers['content-type'] || '');
+          const contentType = inferContentType(declaredType, targetPath, payload);
+          const isHtml = contentType.includes('text/html') || contentType.includes('application/xhtml+xml');
+          const isText = isHtml || contentType.includes('text/css')
+            || contentType.includes('javascript') || contentType.includes('ecmascript');
+          if (isText && !responseHeaders.has('content-encoding')) {
+            // Halaman ONT lama sering ber-charset gb2312/big5/windows-1252;
+            // decode sesuai charset deklarasi lalu kirim ulang UTF-8 agar
+            // rewrite tidak merusak teks.
+            const charset = declaredType.match(/charset=([\w-]+)/i)?.[1] || 'utf-8';
+            let text: string;
+            try { text = new TextDecoder(charset).decode(payload); }
+            catch { text = payload.toString('utf8'); }
+            text = rewriteBody(text, prefix, [...hosts]);
+            if (isHtml) text = injectShim(text, prefix, [...hosts]);
+            payload = Buffer.from(text, 'utf8');
+            responseHeaders.set('content-type', `${contentType}; charset=utf-8`);
+          } else if (contentType && contentType !== declaredType.split(';')[0].trim().toLowerCase()) {
+            responseHeaders.set('content-type', contentType);
+          }
           // Isolasi dokumen modem di origin GoBill. TANPA
           // allow-same-origin: allow-scripts+allow-same-origin pada
           // origin yang sama meniadakan isolasi (JS modem bisa
@@ -470,8 +578,12 @@ export async function proxyRemote(routerId: number, user: SessionUser | null, re
           // tidak bisa membaca API GoBill; form & AJAX relatif tetap
           // jalan lewat token sesi + CORS origin-opaque di atas.
           // Isolasi penuh tetap butuh origin/subdomain terpisah.
+          // allow-top-navigation-by-user-activation: frameset ONT yang
+          // menavigasi target=_top setelah klik login tidak lagi
+          // terblokir diam-diam (halaman blank); navigasi otomatis
+          // tanpa gestur user tetap dilarang, origin tetap opaque.
           responseHeaders.set('content-security-policy',
-            'sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads');
+            'sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-top-navigation-by-user-activation');
           responseHeaders.set('x-content-type-options', 'nosniff');
           responseHeaders.set('referrer-policy', 'no-referrer');
           responseHeaders.set('cache-control', 'no-store');
