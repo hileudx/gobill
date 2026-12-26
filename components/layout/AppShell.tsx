@@ -1,12 +1,11 @@
 "use client";
-// Shell aplikasi berbasis layout TailAdmin (free-nextjs-admin-dashboard, MIT):
-// SidebarProvider + AppSidebar + SidebarInset(AppHeader + konten).
+// Shell aplikasi shadcn: SidebarProvider + AppSidebar + SidebarInset(AppHeader + konten).
 import * as React from 'react';
 import { toast } from 'sonner';
 import { apiFetch } from '@/lib/client/api';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
-import AppHeader from '@/components/tailadmin/layout/app-header';
-import AppSidebar from '@/components/tailadmin/layout/app-sidebar';
+import AppHeader from '@/components/layout/app-header';
+import AppSidebar from '@/components/layout/app-sidebar';
 
 export default function AppShell({ user, appName, appLogo, children }: any) {
   const [loggingOut, setLoggingOut] = React.useState(false);
@@ -36,7 +35,7 @@ export default function AppShell({ user, appName, appLogo, children }: any) {
         <main className="min-w-0 flex-1 p-4 mx-auto w-full max-w-(--breakpoint-2xl) md:p-6">
           {children}
         </main>
-        <footer className="border-t border-gray-200 px-4 py-3 text-xs text-gray-500 md:px-6 dark:border-gray-800 dark:text-gray-400">
+        <footer className="border-t px-4 py-3 text-xs text-muted-foreground md:px-6">
           © {new Date().getFullYear()} {appName}
         </footer>
       </SidebarInset>

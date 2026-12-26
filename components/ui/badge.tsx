@@ -2,7 +2,7 @@ import * as React from "react"
 import { cn } from "cn"
 import { cva, type VariantProps } from "class-variance-authority"
 
-// TailAdmin badge (light/solid/ghost × color), dengan pemetaan varian lama
+// Badge GoBill (light/solid/ghost × color), dengan pemetaan varian lama
 // shadcn (default/secondary/outline/destructive) agar halaman lama tetap jalan.
 const badgeVariants = cva(
   "group/badge inline-flex w-fit shrink-0 items-center justify-center gap-1 font-medium whitespace-nowrap transition-colors select-none [&>svg]:pointer-events-none [&>svg]:shrink-0",

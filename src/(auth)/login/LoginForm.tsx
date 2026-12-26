@@ -1,6 +1,5 @@
 "use client";
-// Form login ported from TailAdmin free-nextjs-admin-dashboard (MIT) — others/auth/sign-in,
-// disesuaikan: login username/password ke API GoBill, tanpa forgot-password/sign-up.
+// Form login: username/password ke API GoBill, tanpa forgot-password/sign-up.
 import { apiFetch } from '@/lib/client/api';
 import { useState } from 'react';
 import { useRouter } from '@/lib/router';

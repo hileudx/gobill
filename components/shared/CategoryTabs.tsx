@@ -18,7 +18,7 @@ export default function CategoryTabs({ label, items }: any) {
             className={cn(
               'inline-flex min-h-10 flex-1 items-center justify-center rounded-lg px-3 text-sm font-medium whitespace-nowrap transition-colors sm:flex-none sm:px-4',
               it.active
-                ? 'bg-white text-gray-900 shadow-theme-xs dark:bg-gray-800 dark:text-white'
+                ? 'bg-white text-gray-900 shadow-xs dark:bg-gray-800 dark:text-white'
                 : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white',
             )}
           >

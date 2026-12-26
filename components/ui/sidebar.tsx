@@ -27,9 +27,9 @@ import {
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
-const SIDEBAR_WIDTH = "18.125rem" // 290px — TailAdmin
+const SIDEBAR_WIDTH = "18.125rem" // 290px
 const SIDEBAR_WIDTH_MOBILE = "18.125rem"
-const SIDEBAR_WIDTH_ICON = "5.625rem" // 90px — TailAdmin
+const SIDEBAR_WIDTH_ICON = "5.625rem" // 90px
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
 type SidebarContextProps = {
@@ -74,7 +74,7 @@ function SidebarProvider({
   const pathname = useLocation().pathname
   const search = useSearchParams()[0]?.toString() || ""
 
-  // Close mobile sidebar on route change (TailAdmin)
+  // Close mobile sidebar on route change
   React.useEffect(() => {
     setOpenMobile(false)
   }, [pathname, search])
@@ -177,7 +177,7 @@ function Sidebar({
 }) {
   const { isMobile, state, openMobile, setOpenMobile, isHovered, setIsHovered } = useSidebar()
 
-  // When hovered on collapsed desktop sidebar, temporarily act as expanded (TailAdmin)
+  // When hovered on collapsed desktop sidebar, temporarily act as expanded
   const effectiveState =
     !isMobile && isHovered && state === "collapsed" ? "expanded" : state
 
@@ -263,7 +263,7 @@ function Sidebar({
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
-          className="flex size-full flex-col bg-white text-gray-900 group-data-[variant=floating]/sidebar:rounded-lg group-data-[variant=floating]/sidebar:shadow-sm group-data-[variant=floating]/sidebar:ring-1 group-data-[variant=floating]/sidebar:ring-gray-200 dark:bg-gray-900 dark:group-data-[variant=floating]/sidebar:ring-gray-800"
+          className="flex size-full flex-col bg-sidebar text-sidebar-foreground group-data-[variant=floating]/sidebar:rounded-lg group-data-[variant=floating]/sidebar:shadow-sm group-data-[variant=floating]/sidebar:ring-1 group-data-[variant=floating]/sidebar:ring-sidebar-border"
         >
           {children}
         </div>
