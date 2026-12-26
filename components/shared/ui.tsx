@@ -2,7 +2,6 @@
 import { apiFetch } from '@/lib/client/api';
 import * as React from 'react';
 import { toast } from 'sonner';
-import { useRouter } from '@/lib/router';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
 import { refreshPage } from '@/lib/refresh';
@@ -24,7 +23,6 @@ export function SubmitButton({ pending, busy, children, ...props }: any) {
 }
 
 export function useAction() {
-  const router = useRouter();
   const [pending, setPending] = React.useState(false);
   async function run(fn: () => Promise<{ ok: boolean; data: any }>, okMsg?: string) {
     setPending(true);

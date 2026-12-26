@@ -16,7 +16,7 @@ function StatCard({ label, value, hint, icon: Icon, href, tone }: any) {
   return (
     <Link to={href} className="group block h-full" aria-label={`${label}: ${value}. ${hint}`}>
       <div className="h-full rounded-2xl border border-gray-200 bg-white p-4 transition-shadow duration-200 group-hover:shadow-theme-sm sm:p-5 dark:border-gray-800 dark:bg-white/3">
-        <div className={'flex h-10 w-10 items-center justify-center rounded-xl [&>svg]:size-5 sm:h-12 sm:w-12 sm:[&>svg]:size-6 ' + TONES[tone]}>
+        <div className={'flex h-10 w-10 items-center justify-center rounded-xl [&>svg]:size-5 sm:h-12 sm:w-12 sm:[&>svg]:size-6 ' + TONES[tone as keyof typeof TONES]}>
           <Icon />
         </div>
         <div className="mt-3 sm:mt-4">

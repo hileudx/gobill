@@ -1,14 +1,12 @@
 "use client";
 import { apiFetch } from '@/lib/client/api';
-import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
-import { Pencil, Trash2 } from 'lucide-react';
+import * as React from 'react'; import { toast } from 'sonner'; import { Pencil, Trash2 } from 'lucide-react';
 import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { refreshPage } from '@/lib/refresh';
-export default function PackageActions({row,profiles,hotspotProfiles}:any){
- const router = useRouter(); const [open,setOpen]=React.useState(false); const [busy,setBusy]=React.useState(false);
+export default function PackageActions({row,profiles,hotspotProfiles}:any){ const [open,setOpen]=React.useState(false); const [busy,setBusy]=React.useState(false);
  const [f,setF]=React.useState({name:row.nama_paket||'',price:String(row.harga||0),mikrotik_profile:row.profile_mikrotik||'default',tipe:row.tipe==='hotspot'?'hotspot':'pppoe',durasi:row.durasi||''});
  const set=(k:string,v:string)=>setF((s:any)=>{
    const next={...s,[k]:v};

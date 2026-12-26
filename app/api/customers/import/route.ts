@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { queryAll, queryExec, queryOne } from '@/lib/server/db';
+import { queryAll, queryExec } from '@/lib/server/db';
 import { fail, json, requireCap } from '@/lib/server/auth';
 import { nowJakarta } from '@/lib/server/time';
 

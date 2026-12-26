@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { saveSetting } from '@/lib/server/db';
-import { fail, ok, requireCap, serverError } from '@/lib/server/auth';
+import { ok, requireCap, serverError } from '@/lib/server/auth';
 
 export async function POST(req: NextRequest) {
   const u = await requireCap(req, 'invoices.mass');

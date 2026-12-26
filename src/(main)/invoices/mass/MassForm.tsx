@@ -16,7 +16,7 @@ export default function MassForm({opts,tglDefault,waOn,fields,setFields,preview,
  const [tgl,setTgl]=React.useState(String(tglDefault));
  const f=fields; const setF=(patch:any)=>setFields((s:any)=>({...s,...patch}));
  const count=preview?.count||0; const total=preview?.total||0; const waCount=preview?.waCount||0;
- const scopeLabel={aktif:'Aktif saja',isolir:'Isolir saja',semua:'Aktif + Isolir'}[f.scope]||f.scope;
+ const scopeLabel={aktif:'Aktif saja',isolir:'Isolir saja',semua:'Aktif + Isolir'}[f.scope as 'aktif'|'isolir'|'semua']||f.scope;
  const bisaEksekusi=!b&&!stale&&count>0&&!!f.batas_bayar;
  async function execute(){
    if(!bisaEksekusi) return;

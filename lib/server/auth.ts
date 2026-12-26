@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 import { queryExec, queryOne } from './db';
 

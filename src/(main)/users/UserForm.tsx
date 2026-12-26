@@ -1,11 +1,9 @@
 "use client";
 import { apiFetch } from '@/lib/client/api';
-import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
-import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
+import * as React from 'react'; import { toast } from 'sonner'; import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"; import { Loader2 } from 'lucide-react';
 import { refreshPage } from '@/lib/refresh';
-export default function UserForm({onSuccess,onCancel}:any){
- const router = useRouter(); const [b,setB]=React.useState(false); const [f,setF]=React.useState({name:'',username:'',password:'',current_password:'',role:'teknisi',permissions:[] as string[]});
+export default function UserForm({onSuccess,onCancel}:any){ const [b,setB]=React.useState(false); const [f,setF]=React.useState({name:'',username:'',password:'',current_password:'',role:'teknisi',permissions:[] as string[]});
  const [useDefault,setUseDefault]=React.useState(true);
  const set=(k:string,v:string)=>setF((s:any)=>({...s,[k]:v}));
  const togglePerm=(k:string,on:boolean)=>setF((s:any)=>({...s,permissions:on?[...new Set([...(s.permissions||[]),k])]:(s.permissions||[]).filter((x:string)=>x!==k)}));
