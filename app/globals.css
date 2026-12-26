@@ -9,7 +9,7 @@
   --font-heading: 'Outfit Variable', var(--font-sans);
   --font-sans: 'Outfit Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
-  /* TailAdmin brand palette (persis free-nextjs-admin-dashboard) */
+  /* Palet brand GoBill */
   --color-brand-25: rgba(245, 248, 255, 1);
   --color-brand-50: rgba(236, 243, 255, 1);
   --color-brand-100: rgba(221, 233, 255, 1);
@@ -22,24 +22,6 @@
   --color-brand-800: rgba(37, 45, 174, 1);
   --color-brand-900: rgba(38, 46, 137, 1);
   --color-brand-950: rgba(22, 25, 80, 1);
-  --color-success-500: #12b76a;
-  --color-warning-500: #f79009;
-  --color-error-500: #f04438;
-  --breakpoint-2xsm: 375px;
-  --breakpoint-xsm: 425px;
-  --breakpoint-3xl: 2000px;
-  --text-title-sm: 18px;
-  --text-title-sm--line-height: 28px;
-  --text-title-md: 24px;
-  --text-title-md--line-height: 32px;
-  --text-title-lg: 20px;
-  --text-title-lg--line-height: 30px;
-  --shadow-theme-xs: 0px 1px 2px 0px rgba(16, 24, 40, 0.05);
-  --shadow-theme-sm: 0px 1px 3px 0px rgba(16, 24, 40, 0.1), 0px 1px 2px 0px rgba(16, 24, 40, 0.06);
-  --shadow-theme-md: 0px 4px 8px -2px rgba(16, 24, 40, 0.1), 0px 2px 4px -2px rgba(16, 24, 40, 0.06);
-  --shadow-theme-lg: 0px 12px 16px -4px rgba(16, 24, 40, 0.08), 0px 4px 6px -2px rgba(16, 24, 40, 0.03);
-  --shadow-theme-xl: 0px 20px 24px -4px rgba(16, 24, 40, 0.08), 0px 8px 8px -4px rgba(16, 24, 40, 0.03);
-  --shadow-focus-ring: 0px 0px 0px 4px rgba(70, 95, 255, 0.12);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -82,7 +64,7 @@
 }
 
 :root {
-  /* TailAdmin light: gray-50 background, white cards, brand-500 (#465FFF) primary */
+  /* Terang: latar gray-50, kartu putih, primary brand-500 (#465FFF) */
   --background: #f9fafb;
   --foreground: #101828;
   --card: #ffffff;
@@ -121,7 +103,7 @@
 
 .dark {
   color-scheme: dark;
-  /* TailAdmin dark: gray-900 surfaces, brand-400 primary */
+  /* Gelap: permukaan gray-900, primary brand-400 */
   --background: #0c111d;
   --foreground: #f9fafb;
   --card: #101828;
@@ -191,43 +173,4 @@
 
 @media (prefers-reduced-motion: reduce) {
   .stagger > *, .live-dot { animation: none; }
-}
-
-/* TailAdmin utilities (menu sidebar, scrollbar) */
-@utility menu-item {
-  @apply relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium;
-}
-@utility menu-item-active {
-  @apply bg-brand-50 text-brand-500 dark:bg-brand-500/12 dark:text-brand-400;
-}
-@utility menu-item-inactive {
-  @apply text-gray-700 hover:bg-gray-100 group-hover:text-gray-700 dark:text-gray-300 dark:hover:bg-white/5 dark:hover:text-gray-300;
-}
-@utility menu-item-icon {
-  @apply text-gray-500 group-hover:text-gray-700 dark:text-gray-400;
-}
-@utility menu-item-icon-active {
-  @apply text-brand-500 dark:text-brand-400;
-}
-@utility menu-item-icon-inactive {
-  @apply text-gray-500 group-hover:text-gray-700 dark:text-gray-400 dark:group-hover:text-gray-300;
-}
-@utility menu-dropdown-badge {
-  @apply block rounded-full px-2.5 py-0.5 text-xs font-medium text-green-600 uppercase dark:text-green-500;
-}
-@utility menu-dropdown-badge-active {
-  @apply bg-green-100 dark:bg-green-500/20;
-}
-@utility menu-dropdown-badge-inactive {
-  @apply bg-green-50 group-hover:bg-green-100 dark:bg-green-500/15 dark:group-hover:bg-green-500/20;
-}
-@utility no-scrollbar {
-  &::-webkit-scrollbar { display: none; }
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-@utility custom-scrollbar {
-  &::-webkit-scrollbar { @apply size-1.5; }
-  &::-webkit-scrollbar-track { @apply rounded-full; }
-  &::-webkit-scrollbar-thumb { @apply rounded-full bg-gray-200 dark:bg-gray-700; }
 }

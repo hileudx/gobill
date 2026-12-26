@@ -77,7 +77,7 @@ export function DensityToggle({ density, onChange, className }: any) {
             className={cn(
               'inline-flex min-h-8 items-center rounded-md px-2.5 text-xs font-medium transition-colors',
               density === o.v
-                ? 'bg-white text-gray-900 shadow-theme-xs dark:bg-gray-800 dark:text-white'
+                ? 'bg-white text-gray-900 shadow-xs dark:bg-gray-800 dark:text-white'
                 : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white',
             )}
           >

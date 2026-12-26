@@ -1,10 +1,9 @@
 'use client';
-// Layout auth ported from TailAdmin free-nextjs-admin-dashboard (MIT):
-// panel form di kiri, panel brand di kanan dengan GridShape.
+// Layout auth: panel form di kiri, panel brand di kanan dengan dekorasi grid CSS.
 import * as React from 'react';
 import LoginPageInner from '@/src/(auth)/login/page';
-import GridShape from '@/components/tailadmin/common/grid-shape';
-import ThemeToggleButton from '@/components/tailadmin/layout/theme-toggler';
+import LoginDecoration from '@/components/layout/login-decoration';
+import ThemeToggleButton from '@/components/layout/theme-toggler';
 
 export default function LoginPage() {
   const [appName, setAppName] = React.useState('Gobill');
@@ -22,8 +21,8 @@ export default function LoginPage() {
   }, []);
 
   return (
-    <div className="relative z-1 bg-white dark:bg-gray-900">
-      <div className="relative flex min-h-screen w-full flex-col justify-center lg:flex-row dark:bg-gray-900">
+    <div className="relative z-1 bg-background">
+      <div className="relative flex min-h-screen w-full flex-col justify-center lg:flex-row">
         <div className="flex w-full flex-1 flex-col lg:w-1/2">
           <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-6 py-10">
             <LoginPageInner />
@@ -32,7 +31,7 @@ export default function LoginPage() {
 
         <div className="relative hidden w-full items-center justify-center overflow-hidden bg-brand-950 lg:grid lg:min-h-screen lg:w-1/2 dark:bg-white/5">
           <div className="z-1 flex items-center justify-center">
-            <GridShape />
+            <LoginDecoration />
             <div className="flex max-w-xs flex-col items-center">
               {appLogo ? (
                 <img src={appLogo} alt={appName} className="mb-4 block h-12 w-auto object-contain" />

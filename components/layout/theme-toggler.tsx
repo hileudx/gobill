@@ -1,4 +1,4 @@
-// Ported from TailAdmin free-nextjs-admin-dashboard (MIT) — layout/header/theme-toggler
+// Tombol ganti tema terang/gelap (shadcn Button).
 "use client";
 
 import { Button } from "@/components/ui/button";
