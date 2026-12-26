@@ -1,7 +1,6 @@
 "use client";
 import { apiFetch } from '@/lib/client/api';
-import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
-import { CheckCircle2, Send, Printer } from 'lucide-react';
+import * as React from 'react'; import { toast } from 'sonner'; import { CheckCircle2, Send, Printer } from 'lucide-react';
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -9,8 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { refreshPage } from '@/lib/refresh';
 import { formatTanggal, formatTanggalWaktu } from '@/lib/client/format';
 const METODE=[{v:'tunai',l:'Tunai'},{v:'transfer',l:'Transfer'},{v:'qris',l:'QRIS'},{v:'lainnya',l:'Lainnya'}];
-export default function InvoiceActions({row,canAdmin,canWa}:any){
- const router = useRouter(); const [b,setB]=React.useState('');
+export default function InvoiceActions({row,canAdmin,canWa}:any){ const [b,setB]=React.useState('');
  const paid=['paid','lunas'].includes(row.status);
  const [payOpen,setPayOpen]=React.useState(false); const [metode,setMetode]=React.useState('tunai');
  const [kirimKwitansi,setKirimKwitansi]=React.useState(true);

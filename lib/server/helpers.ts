@@ -10,7 +10,7 @@ export function escapeLike(s: string) {
 }
 export function stripPasswords(rows: any[]) {
   return rows.map(r => {
-    const { api_password, ...rest } = r || {};
+    const { api_password: _api_password, ...rest } = r || {};
     return rest;
   });
 }

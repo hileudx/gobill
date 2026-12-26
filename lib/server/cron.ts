@@ -1,4 +1,4 @@
-import { getSetting, queryAll, queryExec, queryOne, saveSetting } from './db';
+import { getSetting, queryAll, queryExec, saveSetting } from './db';
 import { processWaQueue } from './wa';
 import { nowJakarta, todayJakarta } from './time';
 import { routerOS, rosTrap } from './routeros';

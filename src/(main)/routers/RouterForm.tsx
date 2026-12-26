@@ -1,10 +1,8 @@
 "use client";
 import { apiFetch } from '@/lib/client/api';
-import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
-import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label"; import { Loader2 } from 'lucide-react';
+import * as React from 'react'; import { toast } from 'sonner'; import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label"; import { Loader2 } from 'lucide-react';
 import { refreshPage } from '@/lib/refresh';
-export default function RouterForm({onSuccess,onCancel}:any){
- const router = useRouter(); const [b,setB]=React.useState(false); const [f,setF]=React.useState({name:'',ip:'',username:'',password:'',port:'8728',remote_port:'18080'});
+export default function RouterForm({onSuccess,onCancel}:any){ const [b,setB]=React.useState(false); const [f,setF]=React.useState({name:'',ip:'',username:'',password:'',port:'8728',remote_port:'18080'});
  const set=(k:string,v:string)=>setF((s:any)=>({...s,[k]:v}));
  async function submit(e:any){ e.preventDefault(); setB(true); try{ const r=await apiFetch('/api/routers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return;} toast.success(d.message||'Router disimpan'); setF({name:'',ip:'',username:'',password:'',port:'8728',remote_port:'18080'}); onSuccess?.(); refreshPage(); }catch{toast.error('Gagal')} finally{setB(false);} }
  return (<form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">

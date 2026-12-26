@@ -8,13 +8,13 @@ export async function POST(req: NextRequest) {
   if (body.action === 'retry_sync') {
     try {
       const result = await retrySyncJob(Number(body.job_id || 0));
-      return json({success:result.success !== false,message:result.message || 'Retry selesai.',...result});
+      return json({...result,success:result.success !== false,message:result.message || 'Retry selesai.'});
     } catch(e:any) { return serverError('[cron retry_sync]', e, 'Retry gagal.'); }
   }
   if (body.action === 'run') {
     try {
       const result = await runCronJob(String(body.key || ''));
-      return json({success:true,message:result.message || 'Job selesai.',...result});
+      return json({...result,success:(result as any).success ?? true,message:result.message || 'Job selesai.'});
     } catch(e:any) {
       // Pesan operator yang aman dipertahankan; sisanya generik (detail
       // hanya di log server).

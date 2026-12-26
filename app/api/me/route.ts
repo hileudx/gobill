@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { queryOne } from '@/lib/server/db';
-import { capabilityRegistry, fail, hasCapability, json, permissionDefs, requireUser } from '@/lib/server/auth';
+import { capabilityRegistry, hasCapability, json, permissionDefs, requireUser } from '@/lib/server/auth';
 import { todayJakarta } from '@/lib/server/time';
 
 export async function GET(req: NextRequest) {

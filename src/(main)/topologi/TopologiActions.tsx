@@ -1,13 +1,11 @@
 "use client";
 import { apiFetch } from '@/lib/client/api';
-import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
-import { Pencil, Trash2 } from 'lucide-react';
+import * as React from 'react'; import { toast } from 'sonner'; import { Pencil, Trash2 } from 'lucide-react';
 import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { refreshPage } from '@/lib/refresh';
-export default function TopologiActions({row}:any){
- const router = useRouter(); const [open,setOpen]=React.useState(false); const [busy,setBusy]=React.useState(false);
+export default function TopologiActions({row}:any){ const [open,setOpen]=React.useState(false); const [busy,setBusy]=React.useState(false);
  const [f,setF]=React.useState({nama_odp:row.nama_odp||'',koordinat:row.koordinat||''});
  async function act(body:any){ setBusy(true); try{ const r=await apiFetch('/api/topologi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return false;} toast.success(d.message||'OK'); refreshPage(); return true; }catch{toast.error('Gagal');return false;} finally{setBusy(false);} }
  return (<div className="flex gap-1">

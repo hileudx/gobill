@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   const u = await requireCap(req, 'invoices.view');
   if (u instanceof Response) return u;
   const sp = new URL(req.url).searchParams;
-  const { filter, today, whereSql, params, orderSql } = invoiceFilter(sp);
+  const { today, whereSql, params, orderSql } = invoiceFilter(sp);
   const fromSql = ' FROM invoices i JOIN customers c ON c.id=i.customer_id';
 
   const perPage = 25;

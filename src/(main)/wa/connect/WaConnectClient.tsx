@@ -3,7 +3,7 @@ import { apiFetch } from '@/lib/client/api';
 import * as React from 'react'; import { toast } from 'sonner';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"; import { labelPesanGateway } from '@/lib/client/labels'; import { Button } from "@/components/ui/button"; import { Badge } from "@/components/ui/badge"; import { Alert, AlertDescription } from "@/components/ui/alert"; import { Loader2, RefreshCw } from 'lucide-react';
 async function call(action:string){ const r=await apiFetch('/api/gowa_qr?action='+encodeURIComponent(action)); const d=await r.json().catch(()=>({})); return {status:r.status,data:d}; }
-export default function WaConnectClient({mode,initial}:any){
+export default function WaConnectClient({initial}:any){
  const [status,setStatus]=React.useState(initial||null); const [qr,setQr]=React.useState<string|null>(null); const [busy,setBusy]=React.useState(false); const [msg,setMsg]=React.useState('');
  async function refresh(){ try{ const {data}=await call('status'); if(data.success===false){ if(data.message) setMsg(data.message); return; } if(data.status){ setStatus({...data.status,ok:data.status.connected,message:data.status.message}); if(data.status.connected) setQr(null); } }catch{} }
  React.useEffect(()=>{ refresh(); const t=setInterval(()=>{ if(!document.hidden) refresh(); },5000); return ()=>clearInterval(t); },[]);

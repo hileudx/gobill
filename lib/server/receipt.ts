@@ -5,7 +5,7 @@ import sharp from 'sharp';
 
 const words=['','satu','dua','tiga','empat','lima','enam','tujuh','delapan','sembilan','sepuluh','sebelas'];
 function terbilang(n:number):string {
-  let v=Math.floor(Math.abs(n));
+  const v=Math.floor(Math.abs(n));
   if(v<12)return words[v];
   if(v<20)return `${terbilang(v-10)} belas`;
   if(v<100)return `${terbilang(Math.floor(v/10))} puluh${v%10?` ${terbilang(v%10)}`:''}`;
@@ -27,7 +27,7 @@ export async function renderReceipt(data:{number:string;paidDate:string;customer
   ] as Array<[string,string,boolean]>;
   const expanded:Array<{label:string,value:string,bold:boolean}>=[];
   for(const [label,value,bold] of rows)wrap(value).forEach((line,i)=>expanded.push({label:i===0?label:'',value:line,bold}));
-  const width=800, headerH=140, rowH=38, startY=210, endY=startY+expanded.length*rowH, height=endY+180;
+  const width=800, rowH=38, startY=210, endY=startY+expanded.length*rowH, height=endY+180;
   const text=expanded.map((r,i)=>`<text x="40" y="${startY+i*rowH}" class="label">${esc(r.label)}</text><text x="230" y="${startY+i*rowH}" class="${r.bold?'bold':''}">${esc(r.value)}</text>`).join('');
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="white"/><rect x="0" y="0" width="${width}" height="90" fill="#111"/><text x="400" y="143" text-anchor="middle" class="title">KWITANSI PEMBAYARAN</text><style>text{font-family:Arial,sans-serif;font-size:18px;fill:#111}.label{fill:#5a5a5a}.bold{font-weight:bold}.title{font-size:30px;font-weight:bold}</style>${text}<text x="60" y="${endY+55}">Penerima,</text><text x="60" y="${endY+130}">(${esc(data.admin)})</text><rect x="530" y="${endY-5}" width="220" height="80" fill="none" stroke="#c81e1e" stroke-width="3"/><rect x="535" y="${endY}" width="210" height="70" fill="none" stroke="#c81e1e" stroke-width="2"/><text x="640" y="${endY+48}" text-anchor="middle" style="font-size:30px;font-weight:bold;fill:#c81e1e">LUNAS</text></svg>`;
   const png=await sharp(Buffer.from(svg)).png().toBuffer();

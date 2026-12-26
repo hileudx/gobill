@@ -1,11 +1,9 @@
 "use client";
 import { apiFetch } from '@/lib/client/api';
-import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
-import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
+import * as React from 'react'; import { toast } from 'sonner'; import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"; import { Loader2 } from 'lucide-react';
 import { refreshPage } from '@/lib/refresh';
-export default function PackageForm({profiles, hotspotProfiles, onSuccess, onCancel}:any){
- const router = useRouter(); const [b,setB]=React.useState(false);
+export default function PackageForm({profiles, hotspotProfiles, onSuccess, onCancel}:any){ const [b,setB]=React.useState(false);
  const [f,setF]=React.useState({name:'',price:'',mikrotik_profile:'default',tipe:'pppoe',durasi:''});
  const set=(k:string,v:string)=>setF((s:any)=>{
    const next={...s,[k]:v};

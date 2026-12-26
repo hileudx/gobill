@@ -1,13 +1,11 @@
 "use client";
 import { apiFetch } from '@/lib/client/api';
-import * as React from 'react'; import { toast } from 'sonner'; import { useRouter } from '@/lib/router';
-import { Pencil, Trash2, Wifi } from 'lucide-react';
+import * as React from 'react'; import { toast } from 'sonner'; import { Pencil, Trash2, Wifi } from 'lucide-react';
 import { Button } from "@/components/ui/button"; import { Input } from "@/components/ui/input"; import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { refreshPage } from '@/lib/refresh';
-export default function RouterActions({row}:any){
- const router = useRouter(); const [open,setOpen]=React.useState(false); const [busy,setBusy]=React.useState(false);
+export default function RouterActions({row}:any){ const [open,setOpen]=React.useState(false); const [busy,setBusy]=React.useState(false);
  const [f,setF]=React.useState({name:row.lokasi_site||'',ip:row.ip_address||'',username:row.api_username||'',password:'',port:String(row.api_port||8728),remote_port:String(row.remote_port||18080)});
  const set=(k:string,v:string)=>setF((s:any)=>({...s,[k]:v}));
  async function act(url:string,body:any,method='POST'){ setBusy(true); try{ const r=await apiFetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}); const d=await r.json().catch(()=>({})); if(!r.ok||d.success===false){toast.error(d.message||'Gagal');return false;} toast.success(d.message||'OK'); refreshPage(); return true; }catch{toast.error('Gagal');return false;} finally{setBusy(false);} }
